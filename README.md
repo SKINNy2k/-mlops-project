@@ -44,3 +44,39 @@ model = joblib.load("models/iris_model.joblib")
 prediction = model.predict([[5.1, 3.5, 1.4, 0.2]])
 print(prediction)
 ```
+
+---
+
+# Student 3 — Docker & CI/CD
+
+### Files
+- `Dockerfile`: multi-stage build on a pinned `python:3.12.15-slim-trixie` base. Stage 1 installs dependencies and **refuses to build if `promotion_result.json` is not `APPROVED`**. Stage 2 is a small runtime image that runs as a non-root user (uid 10001) and has a `HEALTHCHECK` on `/health`.
+- `.dockerignore`: allow-list. Only the API code, the promoted model and its promotion result reach the image; `mlflow.db`, `mlruns/`, tests and caches never do.
+- `requirements-api.txt`: runtime-only dependencies for the image (no MLflow/pytest), with `scikit-learn==1.6.1` to match the trained model.
+- `scripts/smoke_test.sh` + `scripts/sample_request.json`: checks `/health`, a `/predict` call and a rejected invalid input (422).
+- `.github/workflows/ci.yml`: the pipeline.
+- `.trivyignore`: the list of CVEs the team has reviewed and accepted (empty for now).
+
+### Pipeline (`.github/workflows/ci.yml`)
+| Job | Runs on | What it does |
+|---|---|---|
+| `test` | every PR and push to `main` | `pytest` on `tests/` (Student 1) and `tests_s2/` (Student 2) |
+| `dependency-scan` | every PR and push to `main` | `pip-audit` on the packages that ship in the image |
+| `docker` | after both pass | build, non-root check, smoke test, Docker health check, Trivy scan (report + gate on fixable CRITICAL vulns and leaked secrets), then **push to GHCR on `main` only** |
+
+All actions are pinned to full commit SHAs. Images are published as
+`ghcr.io/skinny2k/mlops-project:<short-sha>` and `:latest` (the repo name starts with `-`, which is not a valid image name).
+
+### Run locally
+```bash
+docker build -t iris-api:local .
+docker run --rm -d --name iris -p 8000:8000 iris-api:local
+bash scripts/smoke_test.sh http://localhost:8000
+docker stop iris
+```
+
+### Pull the published image
+```bash
+docker pull ghcr.io/skinny2k/mlops-project:latest
+docker run --rm -p 8000:8000 ghcr.io/skinny2k/mlops-project:latest
+```
