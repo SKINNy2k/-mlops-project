@@ -1,0 +1,13 @@
+# Allow-list: ignore everything, then add back only what the image needs.
+# This keeps mlflow.db, mlruns/, tests, notebooks and secrets out of the build context.
+*
+
+!requirements-api.txt
+!promotion_result.json
+!models/iris_model.joblib
+!mlflow_config.py
+!app_s2/
+
+# Never ship caches, even inside allowed folders
+**/__pycache__
+**/*.pyc

@@ -1,0 +1,9 @@
+# Runtime dependencies for the Docker image only (no MLflow, pytest or matplotlib).
+# scikit-learn must match the version the model was trained with (see requirements.txt).
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+scikit-learn==1.6.1
+joblib==1.6.0
+numpy==2.5.5
+scipy==1.18.1
