@@ -1,5 +1,7 @@
 # Student 3 — CI/CD: test every pull request; build, smoke-test and scan the image;
 # publish to GHCR only from main.
+# Student 4 — validate the Kubernetes manifests on every PR; after a publish on main, write the
+# new image tag into k8s/deployment.yaml and commit it (GitOps: Git says what runs in minikube).
 # Every third-party action is pinned to a full commit SHA (tags can be moved: see the Trivy
 # compromise of March 2026). Update pins on purpose, never by accident.
 name: ci
@@ -43,9 +45,26 @@ jobs:
       - name: Audit the packages that ship in the image
         run: pip-audit -r requirements-api.txt --strict --desc
 
+  k8s-validate:
+    name: validate k8s manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Render the manifests (kustomize)
+        run: kubectl kustomize k8s > rendered.yaml && cat rendered.yaml
+      - name: Schema-check them (kubeconform)
+        run: |
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
+          "$(go env GOPATH)/bin/kubeconform" -strict -summary rendered.yaml
+      - name: The image must be a pinned commit tag, never latest
+        run: |
+          IMAGE=$(grep -m1 -E '^\s+image:' k8s/deployment.yaml | awk '{print $2}')
+          echo "Deployment image: $IMAGE"
+          echo "$IMAGE" | grep -Eq '^ghcr\.io/[a-z0-9-]+/mlops-project:[0-9a-f]{7,40}$'
+
   docker:
     name: build, scan and publish
-    needs: [test, dependency-scan]
+    needs: [test, dependency-scan, k8s-validate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -126,3 +145,27 @@ jobs:
             echo "| Digest | \`$DIGEST\` |"
             echo "| Pull | \`docker pull $IMAGE\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  gitops:
+    name: gitops (pin the new image in k8s/deployment.yaml)
+    needs: docker
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Point the Deployment at the image CI just pushed
+        run: |
+          TAG="${GITHUB_SHA::7}"
+          sed -i -E "s#(image: ghcr\.io/[a-z0-9-]+/mlops-project:)[^ ]+#\1${TAG}#" k8s/deployment.yaml
+          grep -n 'image:' k8s/deployment.yaml
+          if git diff --quiet; then echo "Manifest already at ${TAG}"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy: iris-api image ${TAG} [skip ci]"
+          # pushes made with GITHUB_TOKEN never start another workflow run, so this cannot loop
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done
+          echo "### GitOps: k8s/deployment.yaml now runs \`${TAG}\`" >> "$GITHUB_STEP_SUMMARY"
