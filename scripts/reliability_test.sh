@@ -45,7 +45,20 @@ echo "Target: $URL"
 RESTARTS_BEFORE=$(kubectl -n $NS get pods -l $SELECTOR -o jsonpath='{range .items[*]}{.status.containerStatuses[0].restartCount}{"\n"}{end}' | awk '{s+=$1} END {print s+0}')
 
 echo "[1/5] Smoke test"
-if bash scripts/smoke_test.sh "$URL" >/tmp/rel_smoke 2>&1; then pass "smoke test"; else cat /tmp/rel_smoke; fail "smoke test"; fi
+# Checked in pure bash (no Python needed, so it also runs in Git Bash on Windows)
+HEALTH=$(curl -fsS "$URL/health" || true)
+PRED=$(curl -fsS -X POST "$URL/predict" -H 'Content-Type: application/json' -d @"$BODY" || true)
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/predict" \
+       -H 'Content-Type: application/json' -d '{"sepal_length": -1}')
+echo "  health=$HEALTH"
+echo "  predict=$PRED"
+echo "  invalid input -> HTTP $CODE"
+if echo "$HEALTH" | grep -q '"status":"healthy"' && echo "$HEALTH" | grep -q '"model_loaded":true' \
+   && echo "$PRED" | grep -q '"class_name":"setosa"' && [ "$CODE" = "422" ]; then
+  pass "smoke test"
+else
+  fail "smoke test"
+fi
 
 echo "[2/5] Load: $REQUESTS predictions"
 : > /tmp/rel_times; ERR=0
