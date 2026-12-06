@@ -1,3 +1,31 @@
+# Iris Classification Service — AI381 MLOps Project
+
+A production-style ML service: an Iris classifier (scikit-learn, tracked in MLflow, gated by a promotion check), served by FastAPI, built and scanned in CI, published to GHCR and deployed to Kubernetes (minikube) with GitOps.
+
+## One-command start
+
+With minikube running (`minikube start`):
+
+```bash
+kubectl apply -k k8s/
+```
+
+That deploys everything (namespace, ConfigMap, Deployment with 2 replicas, Service, PodDisruptionBudget) using the image CI pushed. Then open the service with `minikube service iris-api -n mlops --url` and run `bash scripts/reliability_test.sh <url>`.
+
+Without Kubernetes, one command runs the published image:
+
+```bash
+docker run --rm -p 8000:8000 ghcr.io/skinny2k/mlops-project:latest
+```
+
+| Doc | |
+|---|---|
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | step-by-step deployment |
+| [RUNBOOK.md](RUNBOOK.md) | troubleshooting, deploy and rollback |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture diagram |
+| [COST.md](COST.md) | cost analysis |
+
+---
 # Student 1 — ML Pipeline & MLflow
 
 ## Project: Iris Flower Classification
