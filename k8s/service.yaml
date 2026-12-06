@@ -1,0 +1,21 @@
+# Student 4: stable address for the Iris API pods.
+# NodePort so it is reachable from the laptop with `minikube service iris-api -n mlops --url`.
+# Inside the cluster other pods use http://iris-api.mlops.svc.cluster.local
+apiVersion: v1
+kind: Service
+metadata:
+  name: iris-api
+  namespace: mlops
+  labels:
+    app.kubernetes.io/name: iris-api
+    app.kubernetes.io/part-of: iris-mlops
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: iris-api    # only Ready pods with this label receive traffic
+  ports:
+    - name: http
+      port: 80            # Service port inside the cluster
+      targetPort: http    # containerPort 8000 (named "http" in the Deployment)
+      nodePort: 30080     # fixed port on the minikube node
+      protocol: TCP
