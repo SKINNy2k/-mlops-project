@@ -47,7 +47,7 @@ spec:
                     app.kubernetes.io/name: iris-api
       containers:
         - name: iris-api
-          image: ghcr.io/skinny2k/mlops-project:081b905   # set by CI (gitops job); never `latest`
+          image: ghcr.io/skinny2k/mlops-project:8a28aee   # set by CI (gitops job); never `latest`
           imagePullPolicy: IfNotPresent                   # tags are immutable commit SHAs
           ports:
             - name: http
