@@ -1,0 +1,14 @@
+# Student 4: voluntary disruptions (node drain, cluster upgrade) may never take the last pod away.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: iris-api
+  namespace: mlops
+  labels:
+    app.kubernetes.io/name: iris-api
+    app.kubernetes.io/part-of: iris-mlops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: iris-api

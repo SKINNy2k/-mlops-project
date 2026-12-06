@@ -1,0 +1,11 @@
+# Student 4: the set of manifests that make up the deployment.
+#   kubectl apply -k k8s/
+# Argo CD (gitops/argocd-application.yaml) reads this same folder.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml

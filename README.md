@@ -80,3 +80,32 @@ docker stop iris
 docker pull ghcr.io/skinny2k/mlops-project:latest
 docker run --rm -p 8000:8000 ghcr.io/skinny2k/mlops-project:latest
 ```
+
+---
+
+# Student 4 — Kubernetes, GitOps & documentation
+
+### Files
+- `k8s/deployment.yaml`: 2 replicas of the CI-built image (pinned to the commit SHA, never `latest`), zero-downtime rolling update, startup/readiness/liveness probes on `/health`, CPU/memory requests and limits, env from the ConfigMap, non-root + read-only filesystem.
+- `k8s/service.yaml`: `NodePort` Service, port 80 → container 8000, node port 30080.
+- `k8s/configmap.yaml`: runtime settings as environment variables (`UVICORN_LOG_LEVEL`, `UVICORN_TIMEOUT_KEEP_ALIVE`, `APP_ENV`, `MODEL_NAME`, `MODEL_PATH`).
+- `k8s/secret.example.yaml`: reference for a GHCR pull secret, not applied (the image is public; no secret ever goes in Git).
+- `k8s/pdb.yaml`, `k8s/namespace.yaml`, `k8s/kustomization.yaml`: `kubectl apply -k k8s/` deploys everything into the `mlops` namespace.
+- `gitops/argocd-application.yaml`: optional Argo CD app that keeps minikube in sync with `k8s/` on `main`.
+- `scripts/deploy_minikube.sh`, `scripts/reliability_test.sh`: deploy + smoke test, and reliability checks (load/SLO, pod kill, rolling restart, restarts/OOM).
+- CI additions in `.github/workflows/ci.yml`: `k8s-validate` (kustomize render, kubeconform schema check, "image must be a SHA tag") on every PR, and `gitops`, which after a publish on `main` writes the new tag into `k8s/deployment.yaml` and commits it.
+
+### Docs
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): step-by-step deployment instructions
+- [RUNBOOK.md](RUNBOOK.md): troubleshooting and operations
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture diagram
+- [COST.md](COST.md): cost analysis
+
+### Quick start
+```bash
+minikube start --cpus=2 --memory=4096
+kubectl apply -k k8s/
+kubectl -n mlops rollout status deployment/iris-api
+minikube service iris-api -n mlops --url   # keep open on Windows/macOS; use the printed URL
+bash scripts/reliability_test.sh <url>
+```

@@ -1,0 +1,19 @@
+# Student 4: non-secret runtime settings, injected into the container as environment variables.
+# Change a value here, commit, and re-apply: the pod template carries no copy of these values,
+# so run `kubectl -n mlops rollout restart deployment/iris-api` (or let Argo CD do it) to pick them up.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iris-api-config
+  namespace: mlops
+  labels:
+    app.kubernetes.io/name: iris-api
+    app.kubernetes.io/part-of: iris-mlops
+data:
+  # Read by uvicorn itself (it accepts every CLI option as UVICORN_<OPTION>).
+  UVICORN_LOG_LEVEL: "info"          # debug | info | warning | error
+  UVICORN_TIMEOUT_KEEP_ALIVE: "5"    # seconds an idle HTTP keep-alive connection stays open
+  # Descriptive settings, visible with `kubectl exec ... -- env` and useful in logs/debugging.
+  APP_ENV: "minikube"
+  MODEL_NAME: "iris-logreg"
+  MODEL_PATH: "/app/models/iris_model.joblib"

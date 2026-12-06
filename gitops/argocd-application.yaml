@@ -1,0 +1,22 @@
+# Student 4 (optional, pull-based GitOps): Argo CD watches k8s/ on main and keeps minikube equal to Git.
+# Install Argo CD once, then:  kubectl apply -f gitops/argocd-application.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: iris-api
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/SKINNy2k/-mlops-project.git
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mlops
+  syncPolicy:
+    automated:
+      prune: true       # a manifest deleted from Git is deleted from the cluster
+      selfHeal: true    # a manual `kubectl edit` is reverted to what Git says
+    syncOptions:
+      - CreateNamespace=true

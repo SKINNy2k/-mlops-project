@@ -1,0 +1,111 @@
+# Student 4: the Iris API Deployment.
+# The image tag is the short commit SHA that CI pushed to GHCR. CI's `gitops` job rewrites the
+# `image:` line below after every successful push to main, so Git always says exactly which build runs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iris-api
+  namespace: mlops
+  labels:
+    app.kubernetes.io/name: iris-api
+    app.kubernetes.io/part-of: iris-mlops
+spec:
+  replicas: 2                      # two pods: one can die or be replaced while the other serves
+  revisionHistoryLimit: 5          # keep 5 old ReplicaSets for `kubectl rollout undo`
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: iris-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0            # never go below 2 ready pods during an update
+      maxSurge: 1                  # start one new pod, wait until it is Ready, then remove an old one
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: iris-api
+        app.kubernetes.io/part-of: iris-mlops
+    spec:
+      automountServiceAccountToken: false     # the API never talks to the Kubernetes API
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001                      # same uid as the Dockerfile's `app` user
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # imagePullSecrets:                     # only if the GHCR package becomes private,
+      #   - name: ghcr-pull                   # see k8s/secret.example.yaml
+      affinity:
+        podAntiAffinity:                      # spread pods over nodes when there is more than one
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: iris-api
+      containers:
+        - name: iris-api
+          image: ghcr.io/skinny2k/mlops-project:130f7ed   # set by CI (gitops job); never `latest`
+          imagePullPolicy: IfNotPresent                   # tags are immutable commit SHAs
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: iris-api-config
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          resources:
+            # Measured: about 90 MiB RAM and well under 0.1 CPU per pod at idle and after 200 requests.
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          startupProbe:                 # gives the model up to 60 s to load before other probes start
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:               # not Ready -> removed from the Service, gets no traffic
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          livenessProbe:                # hung process -> kubelet restarts the container
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            preStop:                    # let the Service stop routing to this pod before it exits
+              exec:
+                command: ["python", "-c", "import time; time.sleep(5)"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

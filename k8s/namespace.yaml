@@ -1,0 +1,7 @@
+# Student 4: every resource of the Iris API lives in its own namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mlops
+  labels:
+    app.kubernetes.io/part-of: iris-mlops
