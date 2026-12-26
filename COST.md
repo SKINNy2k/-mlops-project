@@ -57,3 +57,36 @@ GitHub bills each job rounded up to the minute. With ~5 runs a day for a month �
 - **Multi-stage, allow-listed image** (Student 3): no build tools, MLflow or tests in the image.
 - **CI only publishes from `main`**: PR runs never push images, so the registry does not fill with throw-away tags.
 - Possible next steps: scale to 1 replica outside working hours; HorizontalPodAutoscaler on CPU (needs metrics-server); delete old GHCR tags with a retention policy; shrink the image (scikit-learn + SciPy are most of the 561 MB); spot/preemptible nodes for non-production.
+
+## 6. LLM infrastructure costs
+
+The Lab 6 Qwen3 bundle measured 12.0299 output tokens/s at concurrency 1
+and 12.8853 aggregate output tokens/s at concurrency 4, under 2 vCPU / 4 GiB.
+At the Lab 6 assumed rate of $0.216/hour these correspond to estimated
+$4.9876 and $4.6565 per million output tokens respectively. These are
+local bundle measurements with a hypothetical rate, not a Project 2 cloud
+bill or a measurement of this Kubernetes deployment.
+
+For measured aggregate throughput T, estimated USD per million output tokens
+is `hourly_cost × 1,000,000 / (3,600 × T)`. Excludes input tokens, idle time,
+storage, networking and other charges. Use actual cluster pricing for a
+deployment estimate. The Ollama pod requests 500m CPU / 2 GiB and limits
+2 CPU / 4 GiB; the model PVC requests 8 GiB.
+
+### Before/after optimization evidence
+
+| Run | Model / context | TTFT | Output tokens/s | Estimated USD / million |
+|---|---|---|---|---|
+| Baseline | Qwen3 1.7B / 4096 | Pending | Pending | Pending |
+| Candidate optimization | Qwen3 1.7B / 2048 | Pending | Pending | Pending |
+
+With an approved running endpoint, use the same hardware, prompts and warmup
+conditions for both runs. Compare quality as well as latency and throughput.
+Reducing context can reduce memory demand, but improvement has not been
+measured. Record actual results before claiming savings.
+
+    python -m scripts.llm_compare --url http://127.0.0.1:11435 --models qwen3:1.7b --context 4096 --hourly-cost 0.216
+    python -m scripts.llm_compare --url http://127.0.0.1:11435 --models qwen3:1.7b --context 2048 --hourly-cost 0.216
+
+The $0.216/hour rate is a comparison assumption. See
+`docs/MODEL_SELECTION.md` for the second-model comparison.
