@@ -20,6 +20,9 @@ class OllamaClient:
             "model": model, "messages": [{"role": "user", "content": message}],
             "stream": True, "options": {"num_ctx": context, "num_predict": 128, "temperature": 0},
         }
+        # Qwen3 may exhaust the token budget on thinking without a final answer.
+        if model.split(":", 1)[0] == "qwen3":
+            payload["think"] = False
         request = urllib.request.Request(
             f"{self.base_url}/api/chat", data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},

@@ -22,6 +22,8 @@ class OllamaInfrastructureTests(unittest.TestCase):
         with patch("urllib.request.urlopen", return_value=io.BytesIO(stream)) as request:
             result = client.chat("qwen3:1.7b", "Explain Iris")
         self.assertEqual(request.call_args.args[0].full_url, "http://ollama.test/api/chat")
+        payload = json.loads(request.call_args.args[0].data)
+        self.assertIs(payload["think"], False)
         self.assertEqual(result["answer"], "Iris")
         self.assertEqual(result["output_tokens"], 4)
         self.assertGreaterEqual(result["elapsed_seconds"], result["ttft_seconds"])

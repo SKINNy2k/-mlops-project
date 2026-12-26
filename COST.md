@@ -73,20 +73,50 @@ storage, networking and other charges. Use actual cluster pricing for a
 deployment estimate. The Ollama pod requests 500m CPU / 2 GiB and limits
 2 CPU / 4 GiB; the model PVC requests 8 GiB.
 
-### Before/after optimization evidence
+### Context-size comparison
 
-| Run | Model / context | TTFT | Output tokens/s | Estimated USD / million |
-|---|---|---|---|---|
-| Baseline | Qwen3 1.7B / 4096 | Pending | Pending | Pending |
-| Candidate optimization | Qwen3 1.7B / 2048 | Pending | Pending | Pending |
+Measured on the existing Minikube Ollama Service on 2026-12-26 UTC with
+Qwen3 1.7B. The same English and Arabic Iris prompts were used at each
+context size, with temperature 0, thinking disabled, a 128-token limit and
+one short warmup per context. Each row is one streamed request. TTFT is
+time to the first nonblank answer content. Throughput is output tokens
+divided by full request time, including prompt processing and transport.
 
-With an approved running endpoint, use the same hardware, prompts and warmup
-conditions for both runs. Compare quality as well as latency and throughput.
-Reducing context can reduce memory demand, but improvement has not been
-measured. Record actual results before claiming savings.
+| Context | Prompt | TTFT (s) | Elapsed (s) | Output tokens/s | Estimated USD/million |
+|---|---|---:|---:|---:|---:|
+| 4096 | English | 0.3996 | 6.6766 | 9.5857 | 6.2593 |
+| 2048 | English | 0.4337 | 7.0284 | 9.1059 | 6.5892 |
+| 4096 | Arabic | 0.6205 | 8.7159 | 8.9492 | 6.7045 |
+| 2048 | Arabic | 0.6092 | 9.2423 | 8.4395 | 7.1095 |
 
+The English and Arabic responses used 64 and 78 output tokens respectively
+at both settings. The USD estimates use the assumed $0.216/hour rate and
+the formula above. They exclude idle time and other charges. These are
+single samples in a shared cluster, with 4096 tested first. They do not
+establish a speed or cost improvement. No memory savings were measured.
+Keep the current deployment setting until repeated trials and quality
+checks justify a change.
+
+To reproduce with the existing Service, keep a port-forward open in one
+terminal and run the comparison in another.
+
+    kubectl -n llm-infra port-forward svc/ollama 11435:11434
     python -m scripts.llm_compare --url http://127.0.0.1:11435 --models qwen3:1.7b --context 4096 --hourly-cost 0.216
     python -m scripts.llm_compare --url http://127.0.0.1:11435 --models qwen3:1.7b --context 2048 --hourly-cost 0.216
 
-The $0.216/hour rate is a comparison assumption. See
-`docs/MODEL_SELECTION.md` for the second-model comparison.
+These commands do not warm the model. For a fair repeat, warm each context
+with the same short request and repeat in alternating order.
+
+### Project 2 live smoke measurement
+
+On 2026-12-26 UTC, one non-streaming Qwen3 1.7B request through the
+Minikube Service took 10.8788 s wall time. Ollama reported 26 output tokens,
+2.924515 s generation time and 7.429067 s model load time. That is 8.8904
+tokens/s during generation, or 2.3900 tokens/s end to end. This single
+request is not a controlled benchmark or a TTFT measurement.
+
+At the illustrative $0.216/hour rate, the end-to-end throughput implies
+about $25.10 per million output tokens during this request. This is an
+estimate that includes loading time, excludes idle and other charges, and
+is not an actual bill. The context-size comparison above uses
+separate streaming requests.
