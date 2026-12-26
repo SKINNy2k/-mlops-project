@@ -1,0 +1,89 @@
+# Role 2: the AI agent Deployment.
+# One replica: conversation history is kept in memory, so follow-up questions must
+# reach the same pod (see docs/AI_AGENT.md, limitations).
+# The image is built inside minikube:  minikube image build -t iris-agent:local -f Dockerfile.agent .
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iris-agent
+  namespace: ai-agent
+  labels:
+    app.kubernetes.io/name: iris-agent
+    app.kubernetes.io/part-of: iris-mlops
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: iris-agent
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: iris-agent
+        app.kubernetes.io/part-of: iris-mlops
+    spec:
+      automountServiceAccountToken: false     # the agent never talks to the Kubernetes API
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001                      # same uid as Dockerfile.agent's `app` user
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: iris-agent
+          image: iris-agent:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8001
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: iris-agent-config
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          # /health does not call Ollama or /predict, so an outage of either keeps the agent
+          # Ready and able to tell users that no prediction is available.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

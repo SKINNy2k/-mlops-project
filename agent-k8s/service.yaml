@@ -1,0 +1,21 @@
+# Role 2: stable address for the agent.
+# From the laptop: minikube service iris-agent -n ai-agent --url
+# Inside the cluster: http://iris-agent.ai-agent.svc.cluster.local
+apiVersion: v1
+kind: Service
+metadata:
+  name: iris-agent
+  namespace: ai-agent
+  labels:
+    app.kubernetes.io/name: iris-agent
+    app.kubernetes.io/part-of: iris-mlops
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: iris-agent
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30081     # iris-api uses 30080
+      protocol: TCP

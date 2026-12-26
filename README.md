@@ -279,3 +279,26 @@ Keep the minikube service command running where required by your operating syste
 - [Runbook](RUNBOOK.md): troubleshooting and operational procedures.
 - [Architecture](docs/ARCHITECTURE.md): architecture diagram.
 - [Cost Analysis](COST.md): cost analysis.
+
+---
+
+# Project 2 — Role 2: AI Agent
+
+An Ollama-powered assistant (`agent/`) that answers natural-language questions about Iris flowers. When a user asks for a prediction, the LLM calls the existing `POST /predict` endpoint as a real tool, and the agent explains the API's actual answer. It runs as a separate service and does not change the Iris API, the model, or Role 1's Ollama deployment.
+
+| File or folder | Purpose |
+|---|---|
+| `agent/` | Agent package: Ollama client, tool calling (native or JSON fallback), prediction tool, FastAPI app (`POST /agent/chat`). |
+| `tests_agent/` | Unit tests (Ollama and `/predict` mocked), integration tests with the real Iris API in-process, and optional live tests. |
+| `Dockerfile.agent`, `requirements-agent.txt` | Agent image (no ML libraries; predictions come from the iris-api). |
+| `docker-compose.agent.yml` | Local run of iris-api and the agent, with Ollama kept external. |
+| `agent-k8s/`, `gitops/agent-application.yaml` | Kubernetes manifests (namespace `ai-agent`) and optional Argo CD application. |
+| `scripts/agent_demo.py` | Runs the demonstration scenarios. |
+
+```bash
+export OLLAMA_BASE_URL=http://127.0.0.1:11434 OLLAMA_MODEL=qwen3:1.7b PREDICTION_API_URL=http://127.0.0.1:8000
+uvicorn agent.main:create_app --factory --port 8001
+python -m pytest -v tests_agent
+```
+
+Full documentation, with architecture and sequence diagrams: [docs/AI_AGENT.md](docs/AI_AGENT.md).

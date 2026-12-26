@@ -1,0 +1,36 @@
+# Role 2 — AI agent image. It does not contain the ML model: predictions come from
+# the existing iris-api service over HTTP. Build from the repository root:
+#   docker build -f Dockerfile.agent -t iris-agent:local .
+# Dockerfile.agent.dockerignore (next to this file) limits the build context.
+
+# ---- Stage 1: install dependencies ----
+FROM python:3.12.15-slim-trixie AS builder
+WORKDIR /build
+COPY requirements-agent.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements-agent.txt
+
+# ---- Stage 2: small runtime image, not root ----
+FROM python:3.12.15-slim-trixie
+ARG GIT_SHA=local
+LABEL org.opencontainers.image.title="iris-agent" \
+      org.opencontainers.image.description="AI381 MLOps project: Ollama agent that calls the Iris /predict API as a tool" \
+      org.opencontainers.image.source="https://github.com/SKINNy2k/-mlops-project" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN useradd --create-home --uid 10001 app
+WORKDIR /app
+
+COPY --from=builder /install /usr/local
+# Role 1's API schema is the agent's contract: copy only the schema module (no model, no model loader).
+COPY app_s2/__init__.py app_s2/schemas.py app_s2/
+COPY agent/ agent/
+
+USER 10001
+EXPOSE 8001
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=2)"]
+# OLLAMA_BASE_URL, OLLAMA_MODEL and PREDICTION_API_URL must be set at run time (no defaults in the image).
+CMD ["uvicorn", "agent.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001"]

@@ -1,0 +1,24 @@
+# Role 2 (optional): let Argo CD keep the agent in sync with agent-k8s/ on main,
+# like gitops/ollama-application.yaml does for llm-infra/. Apply only after the
+# branch is merged and the iris-agent:local image exists in minikube.
+#   kubectl apply -f gitops/agent-application.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: iris-agent
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/SKINNy2k/-mlops-project.git
+    targetRevision: main
+    path: agent-k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-agent
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
