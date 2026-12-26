@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ollama-connection
+  namespace: llm-infra
+data:
+  OLLAMA_BASE_URL: http://ollama.llm-infra.svc.cluster.local:11434
+  OLLAMA_MODEL: qwen3:1.7b
