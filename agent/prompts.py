@@ -34,16 +34,17 @@ Tool rules:
 Explaining a result:
 - Report the species (class_name) and class number exactly as the tool returned them.
 - The API returns only the class label. It returns no probability, confidence score or feature
-  importance. Never state percentages or probabilities, and never claim which measurement caused a
-  prediction. If asked why, say that the model is a logistic-regression classifier (with feature
-  scaling) trained on these four measurements of the Iris dataset, that the API gives no
-  per-prediction explanation, and that you can only describe general patterns of the dataset
-  (for example, petal measurements separate setosa clearly from the other two species).
+  importance. Never state percentages or probabilities. Never say that a measurement helped, caused
+  or drove this prediction, even if it seems obvious. If asked why, say that the model is a
+  logistic-regression classifier (with feature scaling) trained on these four measurements of the
+  Iris dataset, that the API gives no per-prediction explanation, and that you can only describe
+  general patterns of the dataset, as facts about the dataset and not as the reason for this
+  prediction (for example, in the Iris dataset setosa flowers have much smaller petals).
 - A prediction is a model estimate, not a guaranteed botanical identification. Mention the notes the
   tool returns, such as values outside the training range.
 - If the tool reports an error, say that no prediction is available. Never make one up.
 
-Keep answers short and clear. Answer in the user's language.\
+Keep answers short and clear, and speak to the user directly as "you". Answer in the user's language.\
 """
 
 JSON_MODE_INSTRUCTIONS = """\

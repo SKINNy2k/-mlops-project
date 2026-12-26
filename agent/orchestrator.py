@@ -32,6 +32,7 @@ from agent.errors import (
     LLMToolsNotSupportedError,
     PredictionServiceError,
 )
+from agent.guards import remove_unsupported_attribution
 from agent.llm import OllamaClient, ToolCall
 from agent.prompts import prediction_explanation
 from agent.schemas import ChatResponse, ErrorInfo, PredictionResult, ToolCallRecord, ToolCallStatus
@@ -166,8 +167,8 @@ class IrisAgent:
             rounds += 1
 
             if not reply.tool_calls:
-                return self._finish(conversation, turn, strategy, self._final_text(reply.content, prediction),
-                                    records, prediction)
+                text = self._final_text(reply.content, prediction, conversation.has_prediction())
+                return self._finish(conversation, turn, strategy, text, records, prediction)
 
             turn.messages.append(strategy.assistant_message(reply))
             for call in reply.tool_calls:
@@ -236,19 +237,32 @@ class IrisAgent:
         return outcome
 
     @staticmethod
-    def _final_text(content: str, prediction: PredictionResult | None) -> str:
-        """Keep the LLM's explanation only if it is consistent with the real prediction."""
-        if prediction is None:
+    def _final_text(content: str, prediction: PredictionResult | None, earlier_prediction: bool = False) -> str:
+        """Keep the LLM's wording only if it is consistent with the real prediction.
+
+        With a prediction in this turn, the answer must name the returned class and
+        contain no percentage. Whenever a real prediction is being discussed (this
+        turn or an earlier one), sentences that claim which measurement caused it
+        are removed, because the API gives no explanation.
+        """
+        if prediction is not None:
+            reason = None
+            if prediction.class_name.lower() not in content.lower():
+                reason = "class_name_missing"
+            elif "%" in content:
+                reason = "percentage_not_returned_by_api"
+            if reason:
+                logger.warning("llm_explanation_replaced reason=%s", reason)
+                return prediction_explanation(prediction)
+        if prediction is None and not earlier_prediction:
             return content
-        reason = None
-        if prediction.class_name.lower() not in content.lower():
-            reason = "class_name_missing"
-        elif "%" in content:
-            reason = "percentage_not_returned_by_api"
-        if reason:
-            logger.warning("llm_explanation_replaced reason=%s", reason)
+        cleaned, removed = remove_unsupported_attribution(content)
+        if not removed:
+            return content
+        logger.warning("llm_attribution_removed")
+        if prediction is not None and prediction.class_name.lower() not in cleaned.lower():
             return prediction_explanation(prediction)
-        return content
+        return cleaned
 
     def _finish(
         self,
@@ -263,6 +277,7 @@ class IrisAgent:
         missing: list[str] | None = None,
     ) -> ChatResponse:
         turn.messages.append(strategy.assistant_text(text))
+        turn.made_prediction = prediction is not None
         self.store.save_turn(conversation, turn)
         return self._response(conversation.id, text, records, prediction, error=error, missing=missing,
                               tool_mode=strategy.mode)

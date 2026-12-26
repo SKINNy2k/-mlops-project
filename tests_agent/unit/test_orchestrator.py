@@ -247,3 +247,32 @@ def test_dependency_status(make_agent):
     assert report["ollama"]["status"] == "model_missing" and report["status"] == "degraded"
     report = make_agent(FakeOllama(tags_error=httpx.ConnectError("x"))).dependency_status()
     assert report["ollama"]["status"] == "llm_unavailable"
+
+
+def test_d_follow_up_drops_an_invented_reason(make_agent):
+    fake = FakeOllama([
+        tool_call(**SETOSA),
+        text("The model predicts Iris setosa (class 0)."),
+        text("The model uses all four measurements. In this case, the petal width was very small, "
+             "which helped the model distinguish setosa."),
+    ])
+    agent = make_agent(fake)
+    first = agent.chat(SETOSA_MESSAGE)
+    follow_up = agent.chat("Why did it choose setosa?", conversation_id=first.conversation_id)
+    assert "helped the model" not in follow_up.response
+    assert follow_up.response.startswith("The model uses all four measurements.")
+    assert "does not say which measurement mattered" in follow_up.response
+
+
+def test_prediction_explanation_drops_an_invented_reason_but_keeps_the_class(make_agent):
+    fake = FakeOllama([tool_call(**SETOSA),
+                       text("The model predicts Iris setosa (class 0). It chose setosa because the petal width is tiny.")])
+    response = make_agent(fake).chat(SETOSA_MESSAGE)
+    assert response.response.startswith("The model predicts Iris setosa (class 0).")
+    assert "because the petal width" not in response.response
+
+
+def test_general_chat_without_a_prediction_is_not_changed(make_agent):
+    answer = "Petal width helps the model tell species apart, because setosa petals are small."
+    response = make_agent(FakeOllama([text(answer)])).chat("How does the model tell species apart?")
+    assert response.response == answer

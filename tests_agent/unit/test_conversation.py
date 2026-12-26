@@ -54,3 +54,12 @@ def test_least_recently_used_conversation_is_evicted():
     store.save_turn(store.get_or_create("c"), turn("c"))
     assert len(store) == 2
     assert store.get_or_create("b").turns == [] and store.get_or_create("a").user_texts() == ["a"]
+
+
+def test_has_prediction_tracks_turns_with_a_real_prediction():
+    store = ConversationStore()
+    conversation = store.get_or_create("abc")
+    store.save_turn(conversation, turn("hello"))
+    assert not store.get_or_create("abc").has_prediction()
+    store.save_turn(conversation, Turn("5.1, 3.5, 1.4, 0.2", [], made_prediction=True))
+    assert store.get_or_create("abc").has_prediction()

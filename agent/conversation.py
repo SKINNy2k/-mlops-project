@@ -23,6 +23,7 @@ class Turn:
 
     user_message: str
     messages: list[dict[str, Any]]
+    made_prediction: bool = False
 
 
 @dataclass
@@ -37,6 +38,10 @@ class Conversation:
     def user_texts(self) -> list[str]:
         """Only what the user typed: tool results and assistant text are excluded."""
         return [turn.user_message for turn in self.turns]
+
+    def has_prediction(self) -> bool:
+        """True if an earlier turn returned a real prediction from /predict."""
+        return any(turn.made_prediction for turn in self.turns)
 
 
 class ConversationStore:

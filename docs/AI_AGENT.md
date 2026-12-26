@@ -63,6 +63,7 @@ flowchart LR
 | `agent/llm.py` | Ollama HTTP client: `/api/tags`, `/api/show`, `/api/chat`, timeouts, error mapping. |
 | `agent/tool_calling.py` | Native Ollama tool calling, or the JSON structured-output fallback. |
 | `agent/prompts.py` | System prompt and fixed reply templates. |
+| `agent/guards.py` | Removes sentences that claim which measurement caused a prediction. |
 | `agent/tools.py` | The `predict_iris_species` tool and the tool registry. |
 | `agent/extractor.py` | Finds measurements in the user's text and checks the LLM's arguments against them. |
 | `agent/domain.py` | Feature list taken from `app_s2.schemas`, labels, training ranges. |
@@ -228,6 +229,14 @@ explanation is kept only if it names the species the API returned and contains
 no percentage (the API returns no probability). Otherwise the agent uses a fixed
 explanation built from the real response. If Ollama fails after the prediction,
 the same fixed explanation is returned with the prediction.
+
+Whenever a real prediction is being discussed, in that turn or in a follow-up,
+`agent/guards.py` also removes any sentence that names a measurement as the
+reason for the model's decision, and adds a short note that the API gives no
+explanation. In the live demo on 2026-12-27, `qwen3:1.7b` answered a "why"
+follow-up with "In this case, the petal width was very small, which helped the
+model distinguish setosa". That sentence is the kind this guard removes.
+General questions with no prediction in the conversation are not changed.
 
 ## 6. Extracting measurements from text
 
@@ -416,7 +425,7 @@ way Role 1's Ollama is managed. Apply it only after this branch is merged.
 ## 10. Testing
 
 ```bash
-python -m pytest -v tests_agent            # 166 pass with no external services; 8 live tests skip
+python -m pytest -v tests_agent            # 180 pass with no external services; 8 live tests skip
 python -m pytest -q tests tests_s2 tests_agent   # whole repository
 ```
 
@@ -431,6 +440,7 @@ python -m pytest -q tests tests_s2 tests_agent   # whole repository
 | `tests_agent/unit/test_orchestrator.py` | Scenarios A–E, unsupported tools, round limit, explanation checks, LLM failures. |
 | `tests_agent/unit/test_agent_api.py` | HTTP status codes, validation, health endpoints, no internal details in errors. |
 | `tests_agent/unit/test_conversation.py` | History, TTL, eviction. |
+| `tests_agent/unit/test_guards.py` | Invented "why" sentences are removed, ordinary ones kept (includes the real demo answer). |
 | `tests_agent/integration/test_agent_with_real_iris_api.py` | Agent + **Role 1's real API and model** in-process; contract test against its OpenAPI schema. |
 | `tests_agent/integration/test_live_services.py` | Real Ollama + real `/predict`. Skipped unless `AGENT_LIVE_TESTS=1`. |
 
@@ -510,8 +520,8 @@ INFO agent.orchestrator request_id=882f... chat_turn ... tool_calls=['predict_ir
 - **No probabilities or explanations from the model.** `/predict` returns only the
   class label. "Why" questions get general dataset facts, clearly labelled.
 - **Small model.** `qwen3:1.7b` can still fail to call the tool or phrase answers
-  poorly. Grounding and the explanation check stop invented values and contradicting
-  explanations, but they cannot force a call. The live tests measure this.
+  poorly. Grounding and the explanation checks stop invented values, contradicting
+  explanations and invented reasons, but they cannot force a call. The live tests measure this.
 - **Grounding limits.** Numbers written as words ("five point one") are not
   recognised. In a long conversation, numbers the user gave for an earlier flower
   can be reused.
