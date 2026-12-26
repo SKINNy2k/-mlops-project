@@ -1,6 +1,6 @@
 # Cost analysis
 
-All numbers measured on the image `ghcr.io/skinny2k/mlops-project:130f7ed` unless marked as an estimate.
+Unless noted, Iris service measurements use `ghcr.io/skinny2k/mlops-project:130f7ed`. LLM measurements identify their own environment.
 Cloud prices are list prices at the time of writing and change; check the providers' pricing pages before relying on them.
 
 ## 1. What we actually pay today: $0
@@ -120,3 +120,40 @@ about $25.10 per million output tokens during this request. This is an
 estimate that includes loading time, excludes idle and other charges, and
 is not an actual bill. The context-size comparison above uses
 separate streaming requests.
+
+### Native two-model comparison
+
+Measured on Windows Ollama on 2026-12-26 UTC using the RTX 4060.
+Three rounds used the same English and Arabic Iris prompts, context 4096,
+temperature 0 and a 128-token cap. Each model received a short warmup
+before its measured pair. Model order was Qwen/Llama, Llama/Qwen,
+Qwen/Llama. Qwen thinking was disabled. Both models showed 100% GPU
+in `ollama ps` after the runs. The test did not change Kubernetes.
+Native API tag digests were
+`8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7`
+for Qwen and
+`a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72`
+for Llama. Qwen's model blob matched the pinned deployment blob.
+
+Qwen is `qwen3:1.7b` and Llama is `llama3.2:3b`. TTFT is time to
+first nonblank answer content. Throughput uses output tokens divided by
+full request time. Estimated USD per million uses the assumed
+$0.216/hour rate and the formula above. It is not a measured cloud bill.
+The models use different tokenizers and produced different answer lengths.
+Repeated prompts may benefit from caching. Native GPU results do not
+predict Minikube or cloud performance.
+
+| Round | Model | Prompt | TTFT (s) | Tokens/s | Estimated USD/million | Output tokens |
+|---|---|---|---:|---:|---:|---:|
+| 1 | Qwen | English | 0.1200 | 89.5605 | 0.6699 | 64 |
+| 1 | Qwen | Arabic | 0.0447 | 142.2660 | 0.4217 | 83 |
+| 1 | Llama | English | 0.0543 | 98.3805 | 0.6099 | 92 |
+| 1 | Llama | Arabic | 0.0272 | 102.7525 | 0.5839 | 55 |
+| 2 | Llama | English | 0.0206 | 101.0706 | 0.5936 | 92 |
+| 2 | Llama | Arabic | 0.0203 | 99.4832 | 0.6031 | 55 |
+| 2 | Qwen | English | 0.0423 | 144.9878 | 0.4138 | 64 |
+| 2 | Qwen | Arabic | 0.0235 | 151.7373 | 0.3954 | 76 |
+| 3 | Qwen | English | 0.0186 | 149.9224 | 0.4002 | 64 |
+| 3 | Qwen | Arabic | 0.0204 | 155.8803 | 0.3849 | 76 |
+| 3 | Llama | English | 0.0398 | 98.3533 | 0.6100 | 92 |
+| 3 | Llama | Arabic | 0.0354 | 92.6715 | 0.6474 | 55 |
