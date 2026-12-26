@@ -1,0 +1,13 @@
+# Build context for Dockerfile.agent only (BuildKit reads <Dockerfile>.dockerignore).
+# The shared .dockerignore for the iris-api image is left unchanged.
+*
+
+!requirements-agent.txt
+!agent/
+!app_s2/__init__.py
+!app_s2/schemas.py
+
+# Never ship caches or local environment files
+**/__pycache__
+**/*.pyc
+agent/.env*

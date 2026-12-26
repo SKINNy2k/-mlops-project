@@ -1,0 +1,7 @@
+# Role 2: the AI agent runs in its own namespace, next to mlops (iris-api) and llm-infra (Ollama).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-agent
+  labels:
+    app.kubernetes.io/part-of: iris-mlops

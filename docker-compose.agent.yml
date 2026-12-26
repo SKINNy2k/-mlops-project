@@ -1,0 +1,36 @@
+# Role 2 — run the existing iris-api and the AI agent together for local development.
+# Ollama is NOT started here: the agent connects to the team's existing Ollama
+# (Windows/macOS/Linux install, or a kubectl port-forward to llm-infra/ollama).
+#
+#   OLLAMA_BASE_URL=http://host.docker.internal:11434 docker compose -f docker-compose.agent.yml up --build
+#
+# Inside a container "localhost" means the container itself, so the agent reaches the
+# API by its service name (iris-api) and the host's Ollama through host.docker.internal.
+services:
+  iris-api:
+    build:
+      context: .
+      dockerfile: Dockerfile          # Role 1 / Student 3 image, unchanged
+    image: iris-api:local
+    ports:
+      - "8000:8000"
+
+  iris-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    image: iris-agent:local
+    ports:
+      - "8001:8001"
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:?Set OLLAMA_BASE_URL, for example http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+      PREDICTION_API_URL: http://iris-api:8000
+      AGENT_TIMEOUT: ${AGENT_TIMEOUT:-180}
+      AGENT_TOOL_MODE: ${AGENT_TOOL_MODE:-auto}
+      AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # needed on Linux; Docker Desktop provides it already
+    depends_on:
+      iris-api:
+        condition: service_healthy           # uses the HEALTHCHECK in Dockerfile

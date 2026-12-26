@@ -1,0 +1,21 @@
+# Role 2: agent settings. ConfigMaps cannot be referenced across namespaces, so the
+# connection values from llm-infra/agent-config.yaml are repeated here (see docs/LLM_INFRA.md).
+# Change a value, commit, then: kubectl -n ai-agent rollout restart deployment/iris-agent
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iris-agent-config
+  namespace: ai-agent
+  labels:
+    app.kubernetes.io/name: iris-agent
+    app.kubernetes.io/part-of: iris-mlops
+data:
+  # Existing services, reached by cluster DNS (never localhost inside a pod).
+  OLLAMA_BASE_URL: "http://ollama.llm-infra.svc.cluster.local:11434"
+  OLLAMA_MODEL: "qwen3:1.7b"
+  PREDICTION_API_URL: "http://iris-api.mlops.svc.cluster.local"
+  # CPU inference in minikube can take tens of seconds, including the first model load.
+  AGENT_TIMEOUT: "180"
+  PREDICTION_TIMEOUT: "10"
+  AGENT_TOOL_MODE: "auto"
+  AGENT_LOG_LEVEL: "INFO"

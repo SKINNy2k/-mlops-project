@@ -1,0 +1,7 @@
+# Runtime dependencies of the Role 2 agent image (Dockerfile.agent) only.
+# The agent never loads the ML model, so scikit-learn, numpy and MLflow are not needed.
+# Versions match requirements-api.txt where the two images share a package.
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+httpx==0.28.1
