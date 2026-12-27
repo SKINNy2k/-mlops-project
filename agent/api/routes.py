@@ -11,6 +11,7 @@ from agent import __version__
 from agent.errors import ErrorCode
 from agent.orchestrator import HTTP_STATUS_FOR_ERROR, IrisAgent
 from agent.schemas import ChatRequest, ChatResponse, ErrorInfo
+from agent.security import detect_prompt_injection, redact_pii
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +63,23 @@ def chat(body: ChatRequest, request: Request) -> JSONResponse:
     handled them. Failures of the LLM itself use 502, 503 or 504.
     """
     agent = _agent(request)
+
+    if detect_prompt_injection(body.message):
+        raise HTTPException(
+            status_code=400,
+            detail="Request blocked by security guardrails."
+        )
+
     if len(body.message) > agent.settings.max_message_chars:
-        raise HTTPException(status_code=422, detail=f"message is longer than {agent.settings.max_message_chars} characters")
+        raise HTTPException(
+            status_code=422,
+            detail=f"message is longer than {agent.settings.max_message_chars} characters"
+        )
+
+    safe_message = redact_pii(body.message)
+
     try:
-        result = agent.chat(body.message, body.conversation_id)
+        result = agent.chat(safe_message, body.conversation_id)
     except Exception:
         logger.exception("chat_endpoint_unexpected_error")
         result = ChatResponse(

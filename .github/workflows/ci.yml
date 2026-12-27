@@ -32,6 +32,10 @@ jobs:
 
       - name: Run model, promotion, API and agent tests
         run: python -m pytest -v tests tests_s2 tests_agent
+      - name: Run security golden-set evaluation
+        run: python evaluation/evaluate_security.py
+        env:
+          PYTHONPATH: .
 
   dependency-scan:
     name: security scan (pip-audit)
