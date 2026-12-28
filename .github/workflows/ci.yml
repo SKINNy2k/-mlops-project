@@ -67,6 +67,18 @@ jobs:
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
           "$(go env GOPATH)/bin/kubeconform" -strict -summary rendered.yaml
 
+      - name: Schema-check the observability stack (Role 4)
+        run: |
+          kubectl kustomize monitoring > monitoring-rendered.yaml
+          "$(go env GOPATH)/bin/kubeconform" -strict -summary monitoring-rendered.yaml
+          python3 -m json.tool monitoring/grafana/dashboards/iris-agent.json > /dev/null
+
+      - name: Check and unit-test the SLO alert rules (Role 4)
+        run: |
+          PROMTOOL="docker run --rm -v $PWD/monitoring/prometheus:/cfg:ro -w /cfg --entrypoint promtool prom/prometheus:v3.11.0@sha256:dda13e28bf95a5e5ca5b8ed56852006094c1c8e8871d9c9dbeed30aa6e55271f"
+          $PROMTOOL check rules alerts.yml
+          $PROMTOOL test rules alerts_test.yml
+
       - name: The image must be a pinned commit tag, never latest
         run: |
           IMAGE=$(grep -m1 -E '^\s+image:' k8s/deployment.yaml | awk '{print $2}')

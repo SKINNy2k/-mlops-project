@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from agent import __version__
+from agent import __version__, metrics
 from agent.errors import ErrorCode
 from agent.orchestrator import HTTP_STATUS_FOR_ERROR, IrisAgent
 from agent.schemas import ChatRequest, ChatResponse, ErrorInfo
@@ -65,18 +65,22 @@ def chat(body: ChatRequest, request: Request) -> JSONResponse:
     agent = _agent(request)
 
     if detect_prompt_injection(body.message):
+        metrics.GUARDRAIL_BLOCKS.labels(reason="prompt_injection").inc()
         raise HTTPException(
             status_code=400,
             detail="Request blocked by security guardrails."
         )
 
     if len(body.message) > agent.settings.max_message_chars:
+        metrics.GUARDRAIL_BLOCKS.labels(reason="message_too_long").inc()
         raise HTTPException(
             status_code=422,
             detail=f"message is longer than {agent.settings.max_message_chars} characters"
         )
 
     safe_message = redact_pii(body.message)
+    if safe_message != body.message:
+        metrics.PII_REDACTIONS.inc()
 
     try:
         result = agent.chat(safe_message, body.conversation_id)

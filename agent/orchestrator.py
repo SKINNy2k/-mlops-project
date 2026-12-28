@@ -22,6 +22,7 @@ import threading
 import time
 from typing import Any
 
+from agent import metrics, tracing
 from agent.config import AgentSettings, ToolMode
 from agent.conversation import Conversation, ConversationStore, Turn
 from agent.errors import (
@@ -33,6 +34,7 @@ from agent.errors import (
     PredictionServiceError,
 )
 from agent.llm import OllamaClient, ToolCall
+from agent.observability import current_request_id
 from agent.prompts import prediction_explanation
 from agent.schemas import ChatResponse, ErrorInfo, PredictionResult, ToolCallRecord, ToolCallStatus
 from agent.services.prediction_client import PredictionClient
@@ -110,22 +112,40 @@ class IrisAgent:
     # ------------------------------------------------------------------ chat
 
     def chat(self, message: str, conversation_id: str | None = None) -> ChatResponse:
-        """Answer one user message. Never raises for LLM or prediction-service failures."""
+        """Answer one user message. Never raises for LLM or prediction-service failures.
+
+        Role 4: the turn is the root span of one MLflow trace, tagged with the
+        request_id that also appears in every log line, and is counted in the
+        SLO metrics (``agent_chat_turns_total``).
+        """
         started = time.perf_counter()
         conversation = self.store.get_or_create(conversation_id)
-        try:
-            response = self._run_turn(conversation, message)
-        except AgentError as exc:
-            log = logger.warning if isinstance(exc, LLMError) else logger.error
-            log("chat_failed code=%s detail=%s", exc.code.value, exc)
-            response = self._response(conversation.id, exc.user_message, [], None,
-                                      error=ErrorInfo(code=exc.code.value, message=exc.user_message))
+        with tracing.span("chat_turn", tracing.AGENT, inputs={"message": message}) as root:
+            tracing.TRACER.tag_trace({"request_id": current_request_id(), "conversation_id": conversation.id,
+                                      "llm_model": self.settings.ollama_model})
+            try:
+                response = self._run_turn(conversation, message)
+            except AgentError as exc:
+                log = logger.warning if isinstance(exc, LLMError) else logger.error
+                log("chat_failed code=%s detail=%s", exc.code.value, exc)
+                response = self._response(conversation.id, exc.user_message, [], None,
+                                          error=ErrorInfo(code=exc.code.value, message=exc.user_message))
+            elapsed = time.perf_counter() - started
+            error_code = response.error.code if response.error else None
+            outcome = metrics.record_chat_turn(error_code, elapsed)
+            root.set_outputs({"response": response.response,
+                              "prediction": response.prediction.class_name if response.prediction else None})
+            root.set_attributes({"outcome": outcome, "error_code": error_code, "tool_called": response.tool_called,
+                                 "tool_mode": response.tool_mode, "duration_ms": round(elapsed * 1000)})
+            if outcome == "failed":
+                root.set_error(error_code or "failed")
+            tracing.TRACER.tag_trace({"outcome": outcome, "error_code": error_code})
         logger.info(
             "chat_turn conversation=%s tool_calls=%s api_called=%s prediction=%s error=%s duration_ms=%d",
             conversation.id, [r.name for r in response.tool_calls],
             any(r.api_called for r in response.tool_calls),
             response.prediction.class_name if response.prediction else None,
-            response.error.code if response.error else None, (time.perf_counter() - started) * 1000,
+            error_code, elapsed * 1000,
         )
         return response
 
@@ -135,12 +155,19 @@ class IrisAgent:
         records: list[ToolCallRecord] = []
         prediction: PredictionResult | None = None
         strategy = self._get_strategy()
+        # Retrieval step: the earlier turns of this conversation are the context given to the LLM.
+        with tracing.span("retrieve_conversation_history", tracing.RETRIEVER,
+                          inputs={"conversation_id": conversation.id}) as retrieval:
+            history = conversation.history()
+            retrieval.set_outputs({"messages": history})
+            retrieval.set_attributes({"messages_retrieved": len(history),
+                                      "turns_retrieved": len(conversation.user_texts())})
 
         rounds = 0
         while rounds < self.settings.max_tool_rounds:
             messages = [
                 {"role": "system", "content": strategy.system_prompt(self.registry)},
-                *conversation.history(),
+                *history,
                 *turn.messages,
             ]
             try:
@@ -204,6 +231,25 @@ class IrisAgent:
             return self._strategy
 
     def _execute(self, call: ToolCall, user_texts: list[str]) -> ToolOutcome:
+        """Run one tool call inside a TOOL span and count it (Role 4)."""
+        started = time.perf_counter()
+        with tracing.span(f"tool.{call.name}", tracing.TOOL, inputs=dict(call.arguments)) as span:
+            outcome = self._execute_tool(call, user_texts)
+            tool_label = call.name if self.registry.get(call.name) is not None else "unsupported"
+            metrics.TOOL_CALLS.labels(tool=tool_label, status=outcome.status.value).inc()
+            metrics.TOOL_LATENCY.labels(tool=tool_label).observe(time.perf_counter() - started)
+            span.set_outputs(outcome.payload)
+            span.set_attributes({"status": outcome.status.value, "api_called": outcome.api_called,
+                                 "error_code": outcome.error_code})
+            if outcome.status is ToolCallStatus.SUCCESS and outcome.prediction is not None:
+                metrics.PREDICTIONS.labels(class_name=outcome.prediction.class_name).inc()
+                scores = metrics.DRIFT.observe(outcome.validated_input or outcome.prediction.input)
+                span.set_attributes({f"drift_score.{name}": score for name, score in scores.items()})
+            elif outcome.status is ToolCallStatus.SERVICE_ERROR:
+                span.set_error(outcome.error_code or "service_error")
+        return outcome
+
+    def _execute_tool(self, call: ToolCall, user_texts: list[str]) -> ToolOutcome:
         if call.parse_error:
             return ToolOutcome(
                 status=ToolCallStatus.INVALID_ARGUMENTS,

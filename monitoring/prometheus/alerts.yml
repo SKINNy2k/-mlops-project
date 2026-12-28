@@ -1,0 +1,94 @@
+# Role 4: SLO recording rules and alerts. See docs/OBSERVABILITY.md.
+#
+# SLO (availability): 99% of chat turns are answered without a system failure,
+# measured over 28 days. Error budget = 1% of turns.
+#   good event = agent_chat_turns_total{outcome="success"|"handled"}
+#   bad event  = agent_chat_turns_total{outcome="failed"}  (LLM down/timeout, /predict down, internal error)
+# A missing measurement or a blocked prompt is not a failure: the assistant did its job.
+groups:
+  - name: iris-agent-slo
+    rules:
+      - record: slo:agent_chat_failed:ratio_rate5m
+        expr: sum(rate(agent_chat_turns_total{outcome="failed"}[5m])) / sum(rate(agent_chat_turns_total[5m]))
+      - record: slo:agent_chat_failed:ratio_rate30m
+        expr: sum(rate(agent_chat_turns_total{outcome="failed"}[30m])) / sum(rate(agent_chat_turns_total[30m]))
+      - record: slo:agent_chat_failed:ratio_rate1h
+        expr: sum(rate(agent_chat_turns_total{outcome="failed"}[1h])) / sum(rate(agent_chat_turns_total[1h]))
+      - record: slo:agent_chat_failed:ratio_rate6h
+        expr: sum(rate(agent_chat_turns_total{outcome="failed"}[6h])) / sum(rate(agent_chat_turns_total[6h]))
+      - record: slo:agent_chat:p95_latency_seconds_10m
+        expr: histogram_quantile(0.95, sum by (le) (rate(agent_chat_turn_duration_seconds_bucket[10m])))
+
+  - name: iris-agent-alerts
+    rules:
+      # Multi-window burn-rate alert (Google SRE workbook). Burn rate 14.4 = the whole
+      # 28-day budget would be gone in about 2 days. Both windows must agree: the 1 h
+      # window proves it is serious, the 5 m window proves it is still happening.
+      - alert: AgentErrorBudgetBurnFast
+        expr: |
+          slo:agent_chat_failed:ratio_rate5m > (14.4 * 0.01)
+          and
+          slo:agent_chat_failed:ratio_rate1h > (14.4 * 0.01)
+        for: 1m
+        labels:
+          severity: critical
+          slo: agent-chat-availability
+        annotations:
+          summary: "Chat turns are failing fast enough to burn the 99% SLO error budget"
+          description: "{{ $value | humanizePercentage }} of chat turns failed in the last 5 minutes. Check the 'Errors by code' panel and the dependency status, then open a failed trace in MLflow (tag outcome = failed)."
+
+      - alert: AgentErrorBudgetBurnSlow
+        expr: |
+          slo:agent_chat_failed:ratio_rate30m > (6 * 0.01)
+          and
+          slo:agent_chat_failed:ratio_rate6h > (6 * 0.01)
+        for: 5m
+        labels:
+          severity: warning
+          slo: agent-chat-availability
+        annotations:
+          summary: "The 99% chat SLO error budget is burning 6x faster than allowed"
+
+      - alert: PredictionApiDown
+        expr: agent_dependency_up{dependency="prediction_api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The agent cannot reach iris-api /health: no predictions can be made"
+          description: "Check: kubectl -n mlops get pods,endpoints iris-api"
+
+      - alert: OllamaDown
+        expr: agent_dependency_up{dependency="ollama"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The agent cannot reach Ollama or the model is not installed"
+          description: "Check: kubectl -n llm-infra get pods; kubectl -n llm-infra logs deploy/ollama"
+
+      - alert: AgentDown
+        expr: up{job="iris-agent"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus cannot scrape the agent"
+
+      - alert: AgentChatLatencyHigh
+        expr: slo:agent_chat:p95_latency_seconds_10m > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 chat latency is above 60 s (CPU inference)"
+          description: "Look at the 'LLM latency' and 'Tokens' panels: a longer prompt or a cold model load slows every turn."
+
+      - alert: IrisInputDrift
+        expr: max(agent_feature_drift_score) > 1 and on() agent_drift_window_samples >= 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Inputs sent to /predict no longer look like the training data"
+          description: "The mean of the last inputs is more than 1 training standard deviation away for at least one feature. Check the 'Feature drift' panel; consider retraining (Student 1's pipeline)."

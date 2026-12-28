@@ -1,0 +1,7 @@
+# Role 4: observability stack (MLflow traces, Prometheus metrics and alerts, Grafana dashboard).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: iris-mlops

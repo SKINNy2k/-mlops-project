@@ -58,3 +58,22 @@ Only pods that pass the readiness probe are in the Service's endpoints, so a sta
 ## GitOps loop
 
 Git is the only source of truth for what runs. CI never talks to the cluster: it only commits the new image tag to `k8s/deployment.yaml`. The cluster is then reconciled from Git, by `kubectl apply -k k8s/` or automatically by Argo CD (`gitops/argocd-application.yaml`, `selfHeal: true`). Rollback = `git revert` of the deploy commit.
+
+## Part 2: AI agent and observability
+
+```mermaid
+flowchart LR
+    U((User)) --> AG[iris-agent · ns ai-agent<br/>Role 2 agent + Role 3 guardrails]
+    AG -->|LLM| OL[Ollama qwen3:1.7b · ns llm-infra<br/>Role 1]
+    AG -->|tool call /predict| API[iris-api · ns mlops<br/>Part 1]
+    subgraph MON["ns monitoring · Role 4"]
+        MF[(MLflow<br/>traces)]
+        PR[Prometheus<br/>SLO rules + alerts]
+        GR[Grafana dashboard]
+    end
+    AG -.->|trace per chat turn| MF
+    PR -->|scrape /metrics| AG
+    GR --> PR
+```
+
+Details: [OBSERVABILITY.md](OBSERVABILITY.md).

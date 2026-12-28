@@ -1,0 +1,22 @@
+# Role 4: Prometheus configuration. Scrapes the agent's /metrics every 15 s and
+# evaluates the SLO recording rules and alerts in alerts.yml.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: minikube
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: iris-agent
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["iris-agent.ai-agent.svc.cluster.local:80"]
+        labels:
+          service: iris-agent
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

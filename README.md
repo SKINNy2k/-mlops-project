@@ -46,6 +46,7 @@ The API is then available at `http://localhost:8000`. Interactive API documentat
 | [Runbook](RUNBOOK.md) | Troubleshooting, deployment, and rollback procedures |
 | [Architecture](docs/ARCHITECTURE.md) | System architecture diagram |
 | [Cost Analysis](COST.md) | Project cost analysis |
+| [Observability & SRE](docs/OBSERVABILITY.md) | Part 2 Role 4: MLflow traces, Grafana dashboard, SLO and alerts |
 
 ---
 
@@ -302,3 +303,19 @@ python -m pytest -v tests_agent
 ```
 
 Full documentation, with architecture and sequence diagrams: [docs/AI_AGENT.md](docs/AI_AGENT.md).
+
+---
+
+# Part 2 · Role 4 — Observability & SRE
+
+Every chat turn is traced in MLflow (LLM, retrieval and tool spans, tagged with the request ID),
+the agent exposes Prometheus metrics on `/metrics`, and Grafana shows the golden signals, tokens,
+drift and a 99% availability SLO with burn-rate alerts.
+
+```bash
+kubectl apply -k monitoring/                                   # MLflow, Prometheus, Grafana
+bash scripts/observability_traffic.sh <agent-url> 3            # send demo traffic
+bash scripts/simulate_fault.sh start | stop                    # simulate / repair an outage
+```
+
+Full guide and demo runbook: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).

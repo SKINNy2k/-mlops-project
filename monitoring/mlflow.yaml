@@ -1,0 +1,119 @@
+# Role 4: MLflow tracking server. The agent sends one trace per chat turn here
+# (MLFLOW_TRACKING_URI in agent-k8s/configmap.yaml). Open the UI:
+#   minikube service mlflow -n monitoring --url      -> Experiments -> iris-agent -> Traces
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: mlflow
+    app.kubernetes.io/part-of: iris-mlops
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate                  # one SQLite file: never two servers at once
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mlflow
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mlflow
+        app.kubernetes.io/part-of: iris-mlops
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mlflow
+          image: ghcr.io/mlflow/mlflow:v3.19.0@sha256:a4d5f76fe30e96644497b5d9ec8956364b73f4a5e6164806df1536926437a056
+          command:
+            - mlflow
+            - server
+            - --host=0.0.0.0
+            - --port=5000
+            - --workers=1
+            - --backend-store-uri=sqlite:////mlflow/mlflow.db
+            - --artifacts-destination=/mlflow/artifacts
+            # No --allowed-hosts: MLflow's default Host check already accepts *.svc.cluster.local
+            # (the agent uses mlflow.monitoring.svc.cluster.local), localhost and private IPs
+            # (minikube), and rejects anything else (DNS-rebinding protection).
+          env:
+            - name: HOME
+              value: /tmp
+            - name: MLFLOW_DISABLE_TELEMETRY
+              value: "true"
+            - name: DO_NOT_TRACK
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 5000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36            # first start creates the database
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false   # the MLflow server writes caches and job files in places we do not control
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /mlflow
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Trade-off: traces live as long as the pod. A PVC on minikube's hostPath provisioner
+        # ignores fsGroup, so a non-root server could not write to it. For a production
+        # cluster use a PVC (or PostgreSQL + object storage) instead.
+        - name: data
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: mlflow
+    app.kubernetes.io/part-of: iris-mlops
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: mlflow
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+      nodePort: 30500
