@@ -75,3 +75,15 @@ tests:
             exp_annotations:
               summary: "Inputs sent to /predict no longer look like the training data"
               description: "The mean of the last inputs is more than 1 training standard deviation away for at least one feature. Check the 'Feature drift' panel; consider retraining (Student 1's pipeline)."
+
+  # Before the first failure the failed ratio must be 0, not empty (Grafana showed "No data").
+  - interval: 15s
+    input_series:
+      - series: 'agent_chat_turns_total{outcome="success"}'
+        values: '0+1x40'
+    promql_expr_test:
+      - expr: slo:agent_chat_failed:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'slo:agent_chat_failed:ratio_rate5m'
+            value: 0

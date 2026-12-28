@@ -47,7 +47,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "1 - (sum(increase(agent_chat_turns_total{outcome=\"failed\"}[1h])) / sum(increase(agent_chat_turns_total[1h])))",
+          "expr": "1 - ((sum(increase(agent_chat_turns_total{outcome=\"failed\"}[1h])) or vector(0)) / sum(increase(agent_chat_turns_total[1h])))",
           "legendFormat": "SLI",
           "refId": "A",
           "range": true,
@@ -118,7 +118,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "1 - ((sum(increase(agent_chat_turns_total{outcome=\"failed\"}[24h])) / sum(increase(agent_chat_turns_total[24h]))) / 0.01)",
+          "expr": "1 - (((sum(increase(agent_chat_turns_total{outcome=\"failed\"}[24h])) or vector(0)) / sum(increase(agent_chat_turns_total[24h]))) / 0.01)",
           "legendFormat": "budget",
           "refId": "A",
           "range": true,
@@ -571,7 +571,8 @@
               "group": "A"
             }
           },
-          "min": 0
+          "min": 0,
+          "max": 1
         },
         "overrides": []
       },
@@ -601,7 +602,7 @@
     {
       "type": "timeseries",
       "title": "Latency of /agent/chat",
-      "description": "Chat on CPU is slow; the latency alert fires when p95 stays above 60 s.",
+      "description": "Chat on CPU is slow; the latency alert fires when p95 stays above 120 s.",
       "targets": [
         {
           "datasource": {
@@ -663,7 +664,7 @@
               },
               {
                 "color": "red",
-                "value": 60
+                "value": 120
               }
             ]
           }
