@@ -90,7 +90,7 @@ share of predicted classes (training data is 1/3 each).
 | `PredictionApiDown` | `agent_dependency_up{dependency="prediction_api"} == 0` for 1 m | critical |
 | `OllamaDown` | Ollama unreachable or model missing for 2 m | critical |
 | `AgentDown` | Prometheus cannot scrape the agent for 1 m | critical |
-| `AgentChatLatencyHigh` | p95 chat latency > 60 s for 5 m | warning |
+| `AgentChatLatencyHigh` | p95 chat latency > 120 s for 5 m (CPU inference; agent timeout is 180 s) | warning |
 | `IrisInputDrift` | max drift score > 1 (with ≥ 10 samples) for 2 m | warning |
 
 Burn rate 14.4 means the whole 28-day budget would be gone in about 2 days. Two windows: the long one
@@ -159,5 +159,10 @@ minikube service grafana    -n monitoring --url
 * **Dependency checks in a background thread**, not on every scrape, so `/metrics` stays fast even if Ollama hangs.
 * **MLflow data on `emptyDir`**: traces are lost when the pod restarts. minikube's hostPath PVCs ignore `fsGroup`,
   so a non-root MLflow could not write to them; production would use a PVC or PostgreSQL + object storage.
+* **MLflow background jobs off** (`MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false`): on the first deploy MLflow was
+  OOMKilled at 768Mi because the server starts 9 extra job-worker processes (~2 GB). Tracing does not need them;
+  with them off the server uses ~490 MiB.
+* **Ratios use `or vector(0)`**: before the first failure there is no `outcome="failed"` series, so the SLI
+  showed "No data" on the real cluster instead of 100%.
 * **Prometheus data on `emptyDir`, 7 days**: enough for a local demo; production would use a PVC and Alertmanager.
 * **Dashboard from Git** (`allowUiUpdates: false`): the dashboard is reviewed in pull requests like code (GitOps).

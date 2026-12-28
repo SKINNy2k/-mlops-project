@@ -8,14 +8,16 @@
 groups:
   - name: iris-agent-slo
     rules:
+      # "or vector(0)": before the first failure there is no outcome="failed" series at all;
+      # without it the ratio would be empty ("No data") instead of 0.
       - record: slo:agent_chat_failed:ratio_rate5m
-        expr: sum(rate(agent_chat_turns_total{outcome="failed"}[5m])) / sum(rate(agent_chat_turns_total[5m]))
+        expr: (sum(rate(agent_chat_turns_total{outcome="failed"}[5m])) or vector(0)) / sum(rate(agent_chat_turns_total[5m]))
       - record: slo:agent_chat_failed:ratio_rate30m
-        expr: sum(rate(agent_chat_turns_total{outcome="failed"}[30m])) / sum(rate(agent_chat_turns_total[30m]))
+        expr: (sum(rate(agent_chat_turns_total{outcome="failed"}[30m])) or vector(0)) / sum(rate(agent_chat_turns_total[30m]))
       - record: slo:agent_chat_failed:ratio_rate1h
-        expr: sum(rate(agent_chat_turns_total{outcome="failed"}[1h])) / sum(rate(agent_chat_turns_total[1h]))
+        expr: (sum(rate(agent_chat_turns_total{outcome="failed"}[1h])) or vector(0)) / sum(rate(agent_chat_turns_total[1h]))
       - record: slo:agent_chat_failed:ratio_rate6h
-        expr: sum(rate(agent_chat_turns_total{outcome="failed"}[6h])) / sum(rate(agent_chat_turns_total[6h]))
+        expr: (sum(rate(agent_chat_turns_total{outcome="failed"}[6h])) or vector(0)) / sum(rate(agent_chat_turns_total[6h]))
       - record: slo:agent_chat:p95_latency_seconds_10m
         expr: histogram_quantile(0.95, sum by (le) (rate(agent_chat_turn_duration_seconds_bucket[10m])))
 
@@ -76,12 +78,14 @@ groups:
           summary: "Prometheus cannot scrape the agent"
 
       - alert: AgentChatLatencyHigh
-        expr: slo:agent_chat:p95_latency_seconds_10m > 60
+        # qwen3:1.7b on CPU needs 20-90 s for a turn with a tool call (two LLM calls);
+        # 120 s leaves headroom below the agent's 180 s timeout.
+        expr: slo:agent_chat:p95_latency_seconds_10m > 120
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "p95 chat latency is above 60 s (CPU inference)"
+          summary: "p95 chat latency is above 120 s (CPU inference)"
           description: "Look at the 'LLM latency' and 'Tokens' panels: a longer prompt or a cold model load slows every turn."
 
       - alert: IrisInputDrift
