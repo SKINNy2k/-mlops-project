@@ -49,6 +49,8 @@ spec:
               value: /tmp
             - name: MLFLOW_DISABLE_TELEMETRY
               value: "true"
+            - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION
+              value: "false"
             - name: DO_NOT_TRACK
               value: "true"
           ports:
@@ -57,10 +59,10 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 384Mi
             limits:
               cpu: "1"
-              memory: 768Mi
+              memory: 1Gi
           startupProbe:
             httpGet:
               path: /health
