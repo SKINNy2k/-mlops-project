@@ -23,6 +23,7 @@ from agent.errors import (
     PredictionServiceTimeoutError,
     PredictionServiceUnavailableError,
 )
+from agent import metrics, tracing
 from agent.observability import current_request_id
 
 logger = logging.getLogger(__name__)
@@ -54,9 +55,25 @@ class PredictionClient:
     def predict(self, features: IrisFeatures) -> PredictionResponse:
         """Send validated features to ``/predict`` and return the validated response."""
         payload = features.model_dump(mode="json")
-        started = time.perf_counter()
-        response = self._send("POST", PREDICT_PATH, payload)
-        duration_ms = (time.perf_counter() - started) * 1000
+        with tracing.span("iris_api.predict", tracing.HTTP, inputs=payload,
+                          attributes={"http.method": "POST", "http.route": PREDICT_PATH}) as span:
+            started = time.perf_counter()
+            try:
+                response = self._send("POST", PREDICT_PATH, payload)
+            except PredictionServiceError as exc:
+                metrics.PREDICT_API.labels(status=exc.code.value).inc()
+                metrics.PREDICT_API_LATENCY.observe(time.perf_counter() - started)
+                span.set_error(exc.code.value)
+                raise
+            elapsed = time.perf_counter() - started
+            metrics.PREDICT_API.labels(status=str(response.status_code)).inc()
+            metrics.PREDICT_API_LATENCY.observe(elapsed)
+            span.set_attributes({"http.status_code": response.status_code, "duration_ms": round(elapsed * 1000)})
+            if response.status_code >= 400:
+                span.set_error(f"HTTP {response.status_code}")
+            else:
+                span.set_outputs(response.text[:500])
+        duration_ms = elapsed * 1000
         logger.info("prediction_api_call path=%s status=%d duration_ms=%d",
                     PREDICT_PATH, response.status_code, duration_ms)
 

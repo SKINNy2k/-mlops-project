@@ -1,0 +1,77 @@
+# Role 4: unit tests for the alert rules (run in CI with `promtool test rules`).
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  # 1 turn per 15 s for 1 h, all fine, then every turn fails: the fast-burn alert must fire.
+  - interval: 15s
+    input_series:
+      - series: 'agent_chat_turns_total{outcome="success"}'
+        values: '0+1x240 240x40'
+      - series: 'agent_chat_turns_total{outcome="failed"}'
+        values: '0x240 1+1x40'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AgentErrorBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: AgentErrorBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: agent-chat-availability
+            exp_annotations:
+              summary: "Chat turns are failing fast enough to burn the 99% SLO error budget"
+              description: "100% of chat turns failed in the last 5 minutes. Check the 'Errors by code' panel and the dependency status, then open a failed trace in MLflow (tag outcome = failed)."
+
+  # Healthy traffic only: no SLO alert.
+  - interval: 15s
+    input_series:
+      - series: 'agent_chat_turns_total{outcome="success"}'
+        values: '0+1x400'
+      - series: 'agent_chat_turns_total{outcome="handled"}'
+        values: '0+1x400'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: AgentErrorBudgetBurnFast
+        exp_alerts: []
+
+  # iris-api unreachable for more than a minute.
+  - interval: 15s
+    input_series:
+      - series: 'agent_dependency_up{dependency="prediction_api", job="iris-agent", instance="agent"}'
+        values: '1x4 0x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PredictionApiDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PredictionApiDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dependency: prediction_api
+              job: iris-agent
+              instance: agent
+            exp_annotations:
+              summary: "The agent cannot reach iris-api /health: no predictions can be made"
+              description: "Check: kubectl -n mlops get pods,endpoints iris-api"
+
+  # Inputs drift away from the training data.
+  - interval: 15s
+    input_series:
+      - series: 'agent_feature_drift_score{feature="petal_length", job="iris-agent", instance="agent"}'
+        values: '0.2x4 2.4x16'
+      - series: 'agent_drift_window_samples{job="iris-agent", instance="agent"}'
+        values: '50x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: IrisInputDrift
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Inputs sent to /predict no longer look like the training data"
+              description: "The mean of the last inputs is more than 1 training standard deviation away for at least one feature. Check the 'Feature drift' panel; consider retraining (Student 1's pipeline)."

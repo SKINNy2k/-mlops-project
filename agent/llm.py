@@ -16,8 +16,10 @@ from typing import Any
 
 import httpx
 
+from agent import metrics, tracing
 from agent.config import AgentSettings
 from agent.errors import (
+    LLMError,
     LLMModelNotFoundError,
     LLMResponseError,
     LLMThinkingNotSupportedError,
@@ -96,6 +98,18 @@ def parse_tool_arguments(raw: Any) -> tuple[dict[str, Any], str | None]:
     return {}, "arguments must be a JSON object"
 
 
+def _token_counts(body: dict[str, Any]) -> tuple[int, int]:
+    """Prompt and completion tokens from Ollama's ``prompt_eval_count`` / ``eval_count`` (0 if absent)."""
+    def count(key: str) -> int:
+        value = body.get(key)
+        return value if isinstance(value, int) and value >= 0 else 0
+    return count("prompt_eval_count"), count("eval_count")
+
+
+def _ns_to_ms(value: Any) -> int | None:
+    return round(value / 1_000_000) if isinstance(value, (int, float)) else None
+
+
 class OllamaClient:
     """Small, typed wrapper around Ollama's HTTP API with timeouts and error mapping."""
 
@@ -161,12 +175,34 @@ class OllamaClient:
         if think is not None:
             payload["think"] = think
         started = time.perf_counter()
-        body = self._request("POST", "/api/chat", payload)
-        reply = self._parse_chat(body)
+        with tracing.span("ollama.chat", tracing.CHAT_MODEL, inputs={"messages": messages},
+                          attributes={"model": self.model, "tools_offered": len(tools or []),
+                                      "temperature": self._settings.temperature,
+                                      "structured_output": response_format is not None}) as span:
+            try:
+                body = self._request("POST", "/api/chat", payload)
+                reply = self._parse_chat(body)
+            except LLMError as exc:
+                metrics.LLM_REQUESTS.labels(model=self.model, outcome=exc.code.value).inc()
+                metrics.LLM_LATENCY.labels(model=self.model).observe(time.perf_counter() - started)
+                span.set_error(exc.code.value)
+                raise
+            elapsed = time.perf_counter() - started
+            prompt_tokens, completion_tokens = _token_counts(body)
+            metrics.LLM_REQUESTS.labels(model=self.model, outcome="ok").inc()
+            metrics.LLM_LATENCY.labels(model=self.model).observe(elapsed)
+            metrics.LLM_TOKENS.labels(model=self.model, kind="prompt").inc(prompt_tokens)
+            metrics.LLM_TOKENS.labels(model=self.model, kind="completion").inc(completion_tokens)
+            span.set_outputs({"content": reply.content,
+                              "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in reply.tool_calls]})
+            span.set_attributes({"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
+                                 "total_tokens": prompt_tokens + completion_tokens,
+                                 "tool_calls": len(reply.tool_calls), "duration_ms": round(elapsed * 1000),
+                                 "ollama_load_ms": _ns_to_ms(body.get("load_duration")),
+                                 "ollama_eval_ms": _ns_to_ms(body.get("eval_duration"))})
         logger.info(
             "ollama_chat model=%s tools=%d tool_calls=%d duration_ms=%d eval_count=%s",
-            self.model, len(tools or []), len(reply.tool_calls),
-            (time.perf_counter() - started) * 1000, body.get("eval_count"),
+            self.model, len(tools or []), len(reply.tool_calls), elapsed * 1000, body.get("eval_count"),
         )
         return reply
 

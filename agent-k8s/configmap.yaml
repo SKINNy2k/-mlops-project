@@ -19,3 +19,11 @@ data:
   PREDICTION_TIMEOUT: "10"
   AGENT_TOOL_MODE: "auto"
   AGENT_LOG_LEVEL: "INFO"
+  # Role 4: one MLflow trace per chat turn (monitoring/mlflow.yaml). If MLflow is down the
+  # agent keeps answering; traces are skipped and retried at most every 30 s.
+  MLFLOW_TRACKING_URI: "http://mlflow.monitoring.svc.cluster.local:5000"
+  MLFLOW_EXPERIMENT_NAME: "iris-agent"
+  MLFLOW_HTTP_REQUEST_TIMEOUT: "5"
+  MLFLOW_HTTP_REQUEST_MAX_RETRIES: "1"
+  MLFLOW_DISABLE_TELEMETRY: "true"
+  DO_NOT_TRACK: "true"

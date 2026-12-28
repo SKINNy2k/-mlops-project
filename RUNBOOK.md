@@ -106,3 +106,15 @@ kubectl -n mlops rollout restart deployment/iris-api
 ```bash
 bash scripts/reliability_test.sh <url>
 ```
+
+## Observability (Role 4, Part 2)
+
+Dashboard, traces, SLO, alerts and the failure demo: see [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
+
+| Alert | First checks |
+|---|---|
+| `PredictionApiDown` | `kubectl -n mlops get pods,endpoints iris-api`; Argo CD app `iris-api` synced? |
+| `OllamaDown` | `kubectl -n llm-infra get pods`; `kubectl -n llm-infra logs deploy/ollama` (model pulled?) |
+| `AgentErrorBudgetBurnFast` | Grafana *Errors by code* → which dependency; MLflow traces with `tags.outcome = 'failed'` |
+| `AgentChatLatencyHigh` | Grafana *LLM call latency* and *Tokens per chat turn*; Ollama CPU limits |
+| `IrisInputDrift` | Grafana *Feature drift score*: which feature; compare with training data; retrain if real |
