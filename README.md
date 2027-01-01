@@ -1,81 +1,118 @@
-# Iris Classification Service — AI381 MLOps Project
+# Iris Classification — End-to-End MLOps & AI Agent Project
 
-A production-style machine learning service for three-class Iris classification. The project combines model training and evaluation, MLflow experiment tracking, a metric-based promotion gate, a validated FastAPI inference service, automated testing, containerization, CI security checks, and Kubernetes deployment with GitOps.
+An end-to-end MLOps project that takes a machine-learning model from training and evaluation to a tested API, container image, Kubernetes deployment, and GitOps delivery. The extended project adds a local-LLM-powered AI agent that can call the classifier as a real tool, security guardrails, and production-style observability.
 
-## Project quick start
-
-### Deploy to Kubernetes (minikube)
-
-Start minikube:
-
-```bash
-minikube start --cpus=2 --memory=4096
-```
-
-Deploy the application:
-
-```bash
-kubectl apply -k k8s/
-kubectl -n mlops rollout status deployment/iris-api
-minikube service iris-api -n mlops --url
-```
-
-Use the URL printed by minikube to run the reliability checks:
-
-```bash
-bash scripts/reliability_test.sh <url>
-```
-
-The Kubernetes manifests create the `mlops` namespace, ConfigMap, two-replica Deployment, Service, and PodDisruptionBudget. The Deployment uses the image tag produced by CI and pinned by the GitOps workflow.
-
-### Run the published Docker image
-
-Without Kubernetes, run the published image directly:
-
-```bash
-docker run --rm -p 8000:8000 ghcr.io/skinny2k/mlops-project:latest
-```
-
-The API is then available at `http://localhost:8000`. Interactive API documentation is available at `http://localhost:8000/docs`.
-
-## Project documentation
-
-| Document | Description |
-|---|---|
-| [Deployment Guide](docs/DEPLOYMENT.md) | Step-by-step deployment instructions |
-| [Runbook](RUNBOOK.md) | Troubleshooting, deployment, and rollback procedures |
-| [Architecture](docs/ARCHITECTURE.md) | System architecture diagram |
-| [Cost Analysis](COST.md) | Project cost analysis |
-| [Observability & SRE](docs/OBSERVABILITY.md) | Part 2 Role 4: MLflow traces, Grafana dashboard, SLO and alerts |
+The system classifies Iris flowers into **setosa**, **versicolor**, or **virginica** from four measurements. Project 2 builds on the original Iris service rather than replacing it.
 
 ---
 
-# Student 1 — ML Pipeline & MLflow
+## Project at a glance
 
-## Overview
+| Area | What the project implements |
+|---|---|
+| Machine learning | Scikit-learn pipeline, reproducible training, evaluation, MLflow experiment tracking, metric-based promotion gate |
+| API | FastAPI prediction service with Pydantic validation and automated tests |
+| Containerization | Multi-stage Docker image, non-root runtime, health check, minimal runtime dependencies |
+| CI/CD & security | GitHub Actions, automated tests, dependency audit, Kubernetes manifest validation, Trivy image scan, GHCR publishing |
+| Deployment | Kubernetes on Minikube, readiness/liveness/startup probes, resource limits, replicas, PodDisruptionBudget |
+| GitOps | Immutable image tags, Git as deployment source of truth, optional Argo CD reconciliation |
+| LLM infrastructure | Ollama served inside Kubernetes with persistent model storage; Qwen3 1.7B selected for the current configuration |
+| AI agent | Natural-language Iris assistant with LLM tool calling and a real connection to `POST /predict` |
+| Guardrails | Prompt-injection blocking, PII redaction, input limits, validated tool arguments, bounded tool rounds |
+| Observability | MLflow traces, Prometheus metrics, Grafana dashboard, feature-drift signals, SLO and alert rules |
 
-This component trains and evaluates a three-class Iris classifier, tracks experiments with MLflow, and applies a metric-based model promotion gate.
+## Architecture
+
+### Part 1 — Core MLOps service
+
+```mermaid
+flowchart LR
+    D[(Iris dataset)] --> T[Training pipeline]
+    T --> E[Evaluation]
+    E --> G{Promotion gate}
+    G -->|Approved| M[(Versioned model artifact)]
+    M --> API[FastAPI /predict]
+    API --> IMG[Docker image]
+    IMG --> CI[GitHub Actions]
+    CI --> REG[(GHCR)]
+    REG --> K8S[Kubernetes / Minikube]
+    U((User)) --> SVC[Service]
+    SVC --> API
+    T -.-> ML[(MLflow tracking)]
+```
+
+### Project 2 — AI agent and observability
+
+```mermaid
+flowchart LR
+    U((User)) -->|POST /agent/chat| AG[AI agent]
+    AG -->|LLM request| OL[Ollama · Qwen3 1.7B]
+    AG -->|prediction tool| API[Iris API · POST /predict]
+    API --> M[(Promoted Iris model)]
+    AG -.->|chat traces and spans| ML[(MLflow)]
+    PR[Prometheus] -->|scrapes /metrics| AG
+    GR[Grafana] --> PR
+    SEC[Role 3 guardrails] -.-> AG
+```
+
+The core classifier remains the source of truth for predictions. The agent does not load, copy, or retrain the model: it collects and validates measurements, calls the existing API, and explains the API's returned class.
+
+---
+
+## Repository documentation
+
+| Document | Description |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Part 1 and Project 2 architecture diagrams and request paths |
+| [Deployment guide](docs/DEPLOYMENT.md) | Deploy the core Iris API to Minikube |
+| [Runbook](RUNBOOK.md) | Operational checks, troubleshooting, rollback and routine operations |
+| [Cost analysis](COST.md) | Local resource use, cloud estimates and LLM benchmark methodology |
+| [AI agent guide](docs/AI_AGENT.md) | Agent architecture, tool calling, configuration, tests and demo |
+| [LLM infrastructure](docs/LLM_INFRA.md) | Ollama Kubernetes resources, model storage, seeding and connectivity checks |
+| [Model selection](docs/MODEL_SELECTION.md) | Qwen3 and Llama 3.2 comparison, assumptions and selection rationale |
+| [Observability & SRE](docs/OBSERVABILITY.md) | MLflow tracing, Prometheus metrics, Grafana, drift, SLO and alerting |
+
+---
+
+# Part 1 — Core MLOps pipeline
+
+The first part of the project builds and deploys a conventional ML prediction service. The four student workstreams are integrated into one delivery path.
+
+## Student 1 — ML pipeline and MLflow
 
 ### Dataset and model
 
-- Dataset: Scikit-learn Iris dataset — 150 samples, 4 numerical features, and 3 species.
-- Split: Stratified 80% training / 20% testing, with `random_state=42`.
+- Dataset: Scikit-learn Iris dataset — 150 samples, 4 numerical features and 3 species.
+- Split: stratified 80% training / 20% testing, with `random_state=42`.
 - Pipeline: `StandardScaler` followed by `LogisticRegression(max_iter=200)`.
+- Feature order: `sepal_length`, `sepal_width`, `petal_length`, `petal_width`.
+
+### Main responsibilities
+
+- Train and evaluate the classifier.
+- Track experiments, parameters, metrics and artifacts in MLflow.
+- Save the model artifact consumed by the API.
+- Apply a metric-based promotion gate before the model can be used by the container build.
+
+### Promotion policy
+
+A model is approved only when both conditions are met:
+
+- Accuracy >= 0.90
+- Macro F1 >= 0.90
+
+When a baseline F1 score is supplied, the candidate must also exceed it. The decision is saved in `promotion_result.json` and recorded in MLflow. The gate records an approval decision; it is not itself a model registry or production deployment.
 
 ### Main files
 
-- `train.py`: trains the classifier, calculates evaluation metrics, and logs the model and artifacts.
-- `evaluate.py`: evaluates the saved model.
-- `mlflow_config.py`: configures portable SQLite tracking and artifact paths.
-- `track_existing_model.py`: evaluates and tracks the existing saved model without retraining.
-- `promotion_gate.py`: checks model metrics and records an APPROVED or REJECTED decision in MLflow.
-- `models/iris_model.joblib`: trained model consumed by the API.
-- `tests/`: unit tests for evaluation and the promotion gate.
-- `mlflow.db`, `mlruns/`: experiment metadata and logged artifacts from the supplied run.
+- `student1/train.py` — training and MLflow logging.
+- `student1/evaluate.py` — model evaluation.
+- `student1/mlflow_config.py` — tracking and artifact configuration.
+- `student1/track_existing_model.py` — track the existing artifact without retraining.
+- `student1/promotion_gate.py` — metric-based approval decision.
+- `student1/models/iris_model.joblib` — model artifact consumed by the API.
 
-### Run the ML pipeline
-
-Run these commands from the `student1/` directory:
+Run from `student1/`:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -85,65 +122,17 @@ python track_existing_model.py
 python -m pytest -q
 ```
 
-`train.py` creates a new training run. `track_existing_model.py` evaluates and logs the already-saved model; it does not retrain it.
+## Student 2 — FastAPI and testing
 
-### Model promotion policy
+The prediction service is implemented in `app_s2/`. It loads the approved model and exposes a small REST interface.
 
-A model is approved only when both conditions are met:
-
-- Accuracy >= 0.90
-- Macro F1 >= 0.90
-
-If a baseline F1 score is supplied, the new model must also exceed it. The decision is saved in `promotion_result.json` and recorded as MLflow run tags.
-
-The promotion gate records an approval decision; it does not register or deploy a model to a production serving environment.
-
-### Model input order
-
-The model expects features in this order:
-
-```text
-[sepal_length, sepal_width, petal_length, petal_width]
-```
-
-Example:
-
-```python
-import joblib
-
-model = joblib.load("models/iris_model.joblib")
-prediction = model.predict([[5.1, 3.5, 1.4, 0.2]])
-print(prediction)
-```
-
----
-
-# Student 2 — FastAPI & Testing
-
-## Overview
-
-This component exposes the approved Iris classification model through a REST API built with FastAPI. It validates incoming prediction data, returns structured prediction results, checks service health, and uses automated tests to verify API behavior.
-
-### API implementation
-
-The API is implemented in `app_s2/`:
-
-- `main.py`: creates the FastAPI application and defines the `/health` and `/predict` endpoints.
-- `schemas.py`: defines Pydantic request and response models.
-- `model_loader.py`: loads the trained model only when `promotion_result.json` contains an APPROVED status. It also checks that the promotion result and model file exist.
-
-### API endpoints
-
-| Method | Endpoint | Description |
+| Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/health` | Returns the service health status and whether the model is loaded. |
-| POST | `/predict` | Accepts four Iris measurements and returns the predicted class and class name. |
+| `GET` | `/health` | Service health and model-loaded status |
+| `POST` | `/predict` | Predict an Iris species from four measurements |
+| `GET` | `/docs` | Interactive OpenAPI documentation |
 
-The prediction request contains four numerical features: `sepal_length`, `sepal_width`, `petal_length`, and `petal_width`.
-
-Pydantic validation rejects non-finite values, zero or negative measurements, missing fields, and unexpected extra fields. Invalid requests receive HTTP 422 responses. Prediction failures are handled with an HTTP 500 response.
-
-### Example prediction request
+Example request:
 
 ```json
 {
@@ -163,70 +152,58 @@ Example response:
 }
 ```
 
-The class mapping is:
+The API uses Pydantic schemas to reject missing fields, unexpected extra fields, non-finite values and zero or negative measurements. Invalid requests receive HTTP 422. The model loader checks that the promotion result is approved and that the required model artifact exists.
 
-| Prediction | Iris species |
-|---|---|
-| 0 | setosa |
-| 1 | versicolor |
-| 2 | virginica |
+Main files:
 
-### Automated API tests
+- `app_s2/main.py` — FastAPI application and endpoints.
+- `app_s2/schemas.py` — request and response validation.
+- `app_s2/model_loader.py` — approved-model loading.
+- `tests_s2/test_api.py` — API behavior and validation tests.
 
-The test suite is located in `tests_s2/test_api.py` and uses `pytest` with FastAPI's `TestClient`.
-
-It contains 10 tests covering:
-
-- Health endpoint response and model-loaded status.
-- Correct predictions for setosa, versicolor, and virginica.
-- Missing required features.
-- Unexpected extra features.
-- Negative and zero measurements.
-- Invalid string input.
-- Requests to an unknown endpoint.
-
-Run the tests from the repository root:
+Run API tests from the repository root:
 
 ```bash
 python -m pytest -q tests_s2/
 ```
 
-The implemented test suite has passed all 10 tests.
+## Student 3 — Docker and CI/CD
 
----
+### Containerization
 
-# Student 3 — Docker & CI/CD
+- Multi-stage Docker build using a pinned Python base image.
+- Build gate refuses to package a model unless `promotion_result.json` is `APPROVED`.
+- Non-root runtime user (UID 10001).
+- Runtime-only dependencies; training, MLflow and test dependencies are excluded from the API image.
+- Health check against `/health`.
+- `.dockerignore` allow-lists the files included in the image.
 
-## Docker implementation
-
-- `Dockerfile`: multi-stage build using a pinned `python:3.12.15-slim-trixie` base image. The build stage installs dependencies and refuses to build unless `promotion_result.json` is APPROVED. The runtime stage uses a non-root user (UID 10001) and defines a health check on `/health`.
-- `.dockerignore`: allow-list that limits the image contents to the API code, promoted model, and promotion result. MLflow databases, experiment artifacts, tests, and caches are excluded.
-- `requirements-api.txt`: runtime-only dependencies, excluding MLflow and pytest. It pins `scikit-learn==1.6.1` to match the trained model.
-- `scripts/smoke_test.sh` and `scripts/sample_request.json`: verify the health endpoint, a valid prediction, and rejection of invalid input with HTTP 422.
-- `.trivyignore`: file for documenting reviewed and accepted vulnerability exceptions; currently empty.
-
-## CI/CD pipeline
+### GitHub Actions pipeline
 
 The workflow is defined in `.github/workflows/ci.yml`.
 
-| Job | Trigger / dependency | Purpose |
-|---|---|---|
-| `test` | Every pull request and push to `main` | Runs pytest on Student 1's `tests/` and Student 2's `tests_s2/`. |
-| `dependency-scan` | Every pull request and push to `main` | Runs pip-audit against packages shipped in the image. |
-| `docker` | After the test and dependency-scan jobs pass | Builds the image, checks non-root execution, runs smoke and Docker health checks, scans with Trivy, and pushes to GHCR on `main` only. |
+| Job | Purpose |
+|---|---|
+| `test` | Run Student 1 and Student 2 test suites |
+| `dependency-scan` | Audit dependencies shipped in the runtime image |
+| `k8s-validate` | Render and validate Kubernetes manifests and image-tag policy |
+| `docker` | Build the image, verify non-root execution, run smoke/health checks, scan with Trivy and publish on `main` |
+| `gitops` | Update the Kubernetes image reference to the newly published commit-SHA tag |
 
-The Trivy gate checks for fixable critical vulnerabilities and leaked secrets. GitHub Actions are pinned to full commit SHAs.
+The pipeline runs on pull requests and pushes to `main`. Image publishing is restricted to `main`; pull-request runs validate changes without publishing throwaway images. GitHub Actions are pinned to full commit SHAs.
 
-Images are published to:
+Published images:
 
 ```text
-ghcr.io/skinny2k/mlops-project:<short-sha>
+ghcr.io/skinny2k/mlops-project:<short-commit-sha>
 ghcr.io/skinny2k/mlops-project:latest
 ```
 
+The Kubernetes Deployment uses an immutable commit-SHA image reference rather than relying on `latest`.
+
 ### Build and run locally
 
-Run from the repository root:
+From the repository root:
 
 ```bash
 docker build -t iris-api:local .
@@ -235,87 +212,250 @@ bash scripts/smoke_test.sh http://localhost:8000
 docker stop iris
 ```
 
-### Pull and run the published image
+## Student 4 — Kubernetes, GitOps and documentation
 
-```bash
-docker pull ghcr.io/skinny2k/mlops-project:latest
-docker run --rm -p 8000:8000 ghcr.io/skinny2k/mlops-project:latest
-```
+### Kubernetes
 
----
+The core service is deployed in the `mlops` namespace.
 
-# Student 4 — Kubernetes, GitOps & Documentation
+- Two API replicas behind a Kubernetes Service.
+- Startup, readiness and liveness probes on `/health`.
+- CPU and memory requests and limits.
+- Rolling updates configured to preserve availability.
+- PodDisruptionBudget with `minAvailable: 1`.
+- Non-root container execution and a read-only root filesystem.
+- Kustomize manifests under `k8s/`.
 
-## Kubernetes resources
+### GitOps
 
-- `k8s/deployment.yaml`: deploys two replicas of the CI-built image, pinned to a commit SHA rather than `latest`. Configures rolling updates, startup/readiness/liveness probes on `/health`, CPU and memory requests/limits, ConfigMap environment variables, non-root execution, and a read-only filesystem.
-- `k8s/service.yaml`: NodePort Service mapping port 80 to container port 8000, using node port 30080.
-- `k8s/configmap.yaml`: provides runtime settings, including `UVICORN_LOG_LEVEL`, `UVICORN_TIMEOUT_KEEP_ALIVE`, `APP_ENV`, `MODEL_NAME`, and `MODEL_PATH`.
-- `k8s/secret.example.yaml`: example reference for a GHCR pull secret. It is not applied because the image is public; credentials are never committed to Git.
-- `k8s/pdb.yaml`, `k8s/namespace.yaml`, and `k8s/kustomization.yaml`: define the PodDisruptionBudget, namespace, and Kustomize resources. Apply them together with `kubectl apply -k k8s/`.
+Git is the source of truth for the deployed image version. After a successful image build, CI updates the SHA-tagged image reference in `k8s/deployment.yaml`. The cluster can be updated with `kubectl apply -k k8s/` or reconciled by the optional Argo CD application in `gitops/argocd-application.yaml`.
 
-## GitOps and deployment automation
+### Deploy to Minikube
 
-- `gitops/argocd-application.yaml`: optional Argo CD application that keeps minikube synchronized with the `k8s/` directory on `main`.
-- `scripts/deploy_minikube.sh`: deploys the application to minikube.
-- `scripts/reliability_test.sh`: performs reliability checks, including load/SLO checks, pod termination, rolling restart, and checks for restarts or OOM events.
-- CI validation: the `k8s-validate` job renders Kustomize resources, validates Kubernetes schemas with kubeconform, and checks that the deployment image uses a SHA tag.
-- GitOps CI: after an image is published on `main`, the workflow updates the image tag in `k8s/deployment.yaml` and commits the change.
-
-## Quick deployment
+Prerequisites: Docker, Minikube, kubectl and Git.
 
 ```bash
 minikube start --cpus=2 --memory=4096
 kubectl apply -k k8s/
 kubectl -n mlops rollout status deployment/iris-api
+kubectl -n mlops get deploy,pods,svc,pdb
+```
+
+On Windows/macOS with the Docker driver, use a separate terminal and keep this command running:
+
+```bash
 minikube service iris-api -n mlops --url
-bash scripts/reliability_test.sh <url>
 ```
 
-Keep the minikube service command running where required by your operating system, and use the URL it prints for the reliability test.
+Use the printed URL for a health check and prediction:
 
-## Project documentation
+```bash
+curl <URL>/health
+curl -X POST <URL>/predict -H "Content-Type: application/json" -d @scripts/sample_request.json
+```
 
-- [Deployment Guide](docs/DEPLOYMENT.md): step-by-step deployment instructions.
-- [Runbook](RUNBOOK.md): troubleshooting and operational procedures.
-- [Architecture](docs/ARCHITECTURE.md): architecture diagram.
-- [Cost Analysis](COST.md): cost analysis.
+Run the reliability checks:
+
+```bash
+bash scripts/reliability_test.sh <URL>
+```
+
+The script exercises health and prediction behavior, invalid-input rejection, load/latency checks, pod replacement and rollout behavior. See the [deployment guide](docs/DEPLOYMENT.md) for the full procedure and platform-specific notes.
 
 ---
 
-# Project 2 — Role 2: AI Agent
+# Project 2 — AI agent, guardrails and observability
 
-An Ollama-powered assistant (`agent/`) that answers natural-language questions about Iris flowers. When a user asks for a prediction, the LLM calls the existing `POST /predict` endpoint as a real tool, and the agent explains the API's actual answer. It runs as a separate service and does not change the Iris API, the model, or Role 1's Ollama deployment.
+Project 2 extends the Iris API with an LLM-powered assistant. The work is separated into four roles that integrate around the existing prediction service.
 
-| File or folder | Purpose |
-|---|---|
-| `agent/` | Agent package: Ollama client, tool calling (native or JSON fallback), prediction tool, FastAPI app (`POST /agent/chat`). |
-| `tests_agent/` | Unit tests (Ollama and `/predict` mocked), integration tests with the real Iris API in-process, and optional live tests. |
-| `Dockerfile.agent`, `requirements-agent.txt` | Agent image (no ML libraries; predictions come from the iris-api). |
-| `docker-compose.agent.yml` | Local run of iris-api and the agent, with Ollama kept external. |
-| `agent-k8s/`, `gitops/agent-application.yaml` | Kubernetes manifests (namespace `ai-agent`) and optional Argo CD application. |
-| `scripts/agent_demo.py` | Runs the demonstration scenarios. |
+## Role 1 — LLM infrastructure
+
+Role 1 provides the shared Ollama inference service in the dedicated `llm-infra` namespace.
+
+### Infrastructure components
+
+- Ollama Kubernetes Deployment.
+- ClusterIP Service for in-cluster agent access.
+- PersistentVolumeClaim for model storage.
+- Kustomize configuration under `llm-infra/`.
+- Argo CD application at `gitops/ollama-application.yaml`, configured for automated sync, pruning and self-healing.
+- Resource requests/limits, health probes and container security settings.
+- Model seeding workflow that copies an already available local model store into a new, empty persistent volume.
+
+### Model selection
+
+The current configuration uses `qwen3:1.7b`. The selection memo compares it with `llama3.2:3b` using local RTX 4060 runs, English and Arabic prompts, throughput, time to first token and estimated unit cost.
+
+Qwen was retained for the current configuration because the measured runs showed higher mean output throughput and lower estimated cost in both tested prompts. Llama had lower mean time to first token in those runs. These are limited local measurements, not a broad language-quality evaluation or a cloud cost quote. See [Model selection](docs/MODEL_SELECTION.md) and [Cost analysis](COST.md) for the methodology and caveats.
+
+The agent is configured through:
+
+```text
+OLLAMA_BASE_URL=http://ollama.llm-infra.svc.cluster.local:11434
+OLLAMA_MODEL=qwen3:1.7b
+```
+
+The model must already exist in the Ollama store. The infrastructure scripts do not pull models automatically. See [LLM infrastructure](docs/LLM_INFRA.md) before deploying or seeding a model.
+
+## Role 2 — AI agent and tool calling
+
+The agent is a separate FastAPI service in the `agent/` package. It accepts natural-language messages, maintains bounded conversation history and uses Ollama to decide whether to answer directly or call a tool.
+
+### Agent request flow
+
+1. The user sends a message to `POST /agent/chat`.
+2. The agent loads the relevant conversation history.
+3. The configured Ollama model generates a response or requests the `predict_iris_species` tool.
+4. The agent extracts and validates the four Iris measurements.
+5. The prediction tool calls the existing Iris API's `POST /predict`.
+6. The real API result is returned to the LLM for explanation, with a deterministic fallback if the explanation does not match the prediction.
+7. The agent returns a structured response including tool-call status and, when available, the actual prediction.
+
+The agent supports Ollama native tool calling and a structured-JSON fallback. It does not invent a class prediction when required measurements are missing, validation fails or the prediction API is unavailable.
+
+### Agent endpoint
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/agent/chat` | Send a message and optionally continue a conversation |
+| `GET` | `/health` | Agent process health |
+| `GET` | `/health/dependencies` | Check Ollama/model and prediction API availability |
+| `GET` | `/agent/tools` | Inspect the tool specification |
+| `GET` | `/metrics` | Prometheus metrics |
+| `GET` | `/docs` | Interactive API documentation |
+
+### Run locally
+
+Start the Iris API in one terminal:
 
 ```bash
-export OLLAMA_BASE_URL=http://127.0.0.1:11434 OLLAMA_MODEL=qwen3:1.7b PREDICTION_API_URL=http://127.0.0.1:8000
+uvicorn app_s2.main:app --port 8000
+```
+
+Make sure Ollama is running and the configured model is already installed. In another terminal, set the required environment variables and start the agent:
+
+```bash
+export OLLAMA_BASE_URL=http://127.0.0.1:11434
+export OLLAMA_MODEL=qwen3:1.7b
+export PREDICTION_API_URL=http://127.0.0.1:8000
 uvicorn agent.main:create_app --factory --port 8001
-python -m pytest -v tests_agent
 ```
 
-Full documentation, with architecture and sequence diagrams: [docs/AI_AGENT.md](docs/AI_AGENT.md).
+On Windows PowerShell, use `$env:NAME="value"` instead of `export NAME=value`.
+
+Send a sample chat request:
+
+```bash
+curl -X POST http://127.0.0.1:8001/agent/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Which species has sepal length 5.1, sepal width 3.5, petal length 1.4 and petal width 0.2?"}'
+```
+
+For Docker Compose, the repository includes `docker-compose.agent.yml`. Ollama remains an external dependency:
+
+```bash
+OLLAMA_BASE_URL=http://host.docker.internal:11434 docker compose -f docker-compose.agent.yml up --build
+```
+
+Full setup, configuration, tool-calling behavior and test instructions are in [docs/AI_AGENT.md](docs/AI_AGENT.md).
+
+## Role 3 — Agent guardrails and safe behavior
+
+Role 3 adds request-level safeguards around the AI agent. These controls are applied before the message is passed to the LLM and are complemented by validation in the tool path.
+
+- **Prompt-injection detection:** blocks common direct attempts to override instructions or reveal system/developer prompts.
+- **PII redaction:** detects and redacts common email addresses and phone numbers before the message is sent to the LLM. This also means the downstream trace receives the redacted message.
+- **Input-size limit:** rejects messages that exceed the configured maximum length.
+- **Schema validation:** request bodies and prediction measurements are validated; unexpected fields and invalid values are rejected.
+- **Grounded tool arguments:** the agent checks tool arguments against measurements found in the user's message and validates them before calling the prediction API.
+- **Bounded tool execution:** the number of tool rounds and conversation history are limited by configuration.
+- **Deterministic prediction handling:** the agent uses the API's actual prediction and avoids returning a prediction when input is missing, invalid or the service fails.
+
+Guardrail blocks and PII redactions are exposed as Prometheus counters. These safeguards reduce common risks but are not a guarantee against every prompt-injection technique or every form of sensitive-data disclosure.
+
+Implementation: `agent/security.py`, `agent/api/routes.py`, `agent/config.py` and the agent tool/orchestration modules.
+
+## Role 4 — Observability and SRE
+
+Role 4 makes the agent and its dependencies observable.
+
+### Distributed traces with MLflow
+
+Each chat turn creates an MLflow trace with spans for conversation-history retrieval, Ollama calls, tool execution and the Iris API request. A shared request ID links the trace to agent logs and is forwarded to the prediction API.
+
+### Metrics with Prometheus
+
+The agent exposes `GET /metrics`, including:
+
+- HTTP request volume, latency and in-flight requests.
+- Chat outcomes and error codes.
+- Ollama request latency, token counts and outcomes.
+- Tool-call and prediction-API activity.
+- Dependency availability.
+- Feature-input drift and prediction-class counts.
+- Guardrail blocks and PII redactions.
+
+### Grafana dashboard, SLO and alerts
+
+The Grafana dashboard visualizes service health, traffic, errors, latency, tokens, drift and alert status. The documented chat availability SLO is **99% over 28 days**. Prometheus rules include fast and slow error-budget burn alerts, dependency-down alerts, high chat latency and input-drift alerts.
+
+The observability stack is defined under `monitoring/` and can be deployed with:
+
+```bash
+kubectl apply -k monitoring/
+```
+
+Send demonstration traffic and inspect traces/dashboard data using:
+
+```bash
+bash scripts/observability_traffic.sh <agent-url> 3
+```
+
+The fault simulation script can scale the prediction API down and restore it for a failure-diagnosis demonstration:
+
+```bash
+bash scripts/simulate_fault.sh start
+bash scripts/simulate_fault.sh stop
+```
+
+See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) for deployment details, trace inspection, dashboard panels, alert logic and the demo runbook.
 
 ---
 
-# Part 2 · Role 4 — Observability & SRE
+## Testing and verification
 
-Every chat turn is traced in MLflow (LLM, retrieval and tool spans, tagged with the request ID),
-the agent exposes Prometheus metrics on `/metrics`, and Grafana shows the golden signals, tokens,
-drift and a 99% availability SLO with burn-rate alerts.
+Run the relevant checks from the repository root:
 
 ```bash
-kubectl apply -k monitoring/                                   # MLflow, Prometheus, Grafana
-bash scripts/observability_traffic.sh <agent-url> 3            # send demo traffic
-bash scripts/simulate_fault.sh start | stop                    # simulate / repair an outage
+# Core API tests
+python -m pytest -q tests_s2/
+
+# Agent tests
+python -m pytest -q tests_agent/
+
+# Core image smoke test (after building the image)
+bash scripts/smoke_test.sh http://localhost:8000
 ```
 
-Full guide and demo runbook: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
+The CI workflow also runs the Student 1 tests, dependency auditing, Kubernetes manifest validation, Docker checks and image security scanning. Observability alert rules are tested with `promtool` in CI.
+
+Some checks require external services or a running cluster. Unit tests with mocked dependencies do not prove that the live Ollama, agent, prediction API and monitoring stack are connected. For a live integration demonstration, verify each dependency and the agent's `/health/dependencies` endpoint in the target environment.
+
+## Configuration and operational notes
+
+- Do not commit secrets, credentials, local `.env` files or private registry tokens.
+- The agent requires `OLLAMA_BASE_URL`, `OLLAMA_MODEL` and `PREDICTION_API_URL`; it intentionally has no implicit production service URLs.
+- In Kubernetes, use service DNS names and configure each namespace independently. A ConfigMap in one namespace cannot be referenced directly from another namespace.
+- Seed the Ollama PVC only when it is new and empty. Do not overwrite an existing model store.
+- The model comparison's hourly compute rate is an assumption for estimating unit cost, not an actual cloud invoice.
+- Check the [Runbook](RUNBOOK.md) and relevant role guide before operational changes.
+
+## Technology stack
+
+Python · scikit-learn · FastAPI · Pydantic · MLflow · Ollama · Qwen3 · Docker · GitHub Actions · GHCR · Trivy · Kubernetes · Minikube · Kustomize · Argo CD · Prometheus · Grafana · pytest
+
+---
+
+## Project scope
+
+This repository demonstrates the integration of the machine-learning lifecycle with API engineering, containerization, CI/CD, Kubernetes, GitOps, LLM tool use, security guardrails and observability. The project is designed as an educational end-to-end system; performance figures and cost estimates are tied to the specific hardware, configurations and test procedures documented in the repository.
